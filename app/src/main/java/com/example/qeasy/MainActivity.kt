@@ -13,6 +13,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.border
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.NotificationsNone
+import androidx.compose.material.icons.outlined.PersonOutline
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -33,7 +36,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         setContent {
             var showQueueDetails by remember {
-                mutableStateOf(true)
+                mutableStateOf(false)
             }
 
             MaterialTheme {
@@ -44,7 +47,7 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 } else {
-                    QEasyProfile()
+                    QEasyProfilePage()
                 }
             }
         }
@@ -659,6 +662,343 @@ fun QueueInfoRow(label: String, value: String) {
             color = Color(0xFF19365F),
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold
+        )
+    }
+}
+
+
+@Composable
+fun QEasyProfilePage() {
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF5F8FD))
+    ) {
+
+        // Top Header
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 24.dp, vertical = 16.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "QEasy",
+                color = Navy,
+                fontSize = 25.sp,
+                fontWeight = FontWeight.Bold
+            )
+
+            IconButton(
+                onClick = { },
+                modifier = Modifier
+                    .size(52.dp)
+                    .border(1.dp, Color(0xFFE0E7F0), CircleShape)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.NotificationsNone,
+                    contentDescription = "Notifications",
+                    tint = Navy,
+                    modifier = Modifier.size(24.dp)
+                )
+            }
+        }
+
+        // Scrollable Profile Content
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 24.dp)
+        ) {
+
+            Spacer(modifier = Modifier.height(45.dp))
+
+            // Profile Information
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Surface(
+                    modifier = Modifier.size(78.dp),
+                    shape = CircleShape,
+                    color = LightBlue
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text(
+                            text = "MK",
+                            color = Navy,
+                            fontSize = 25.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(18.dp))
+
+                Column {
+                    Text(
+                        text = "YOUR PROFILE",
+                        color = Blue,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Spacer(modifier = Modifier.height(5.dp))
+
+                    Text(
+                        text = "Maya Karki",
+                        color = Navy,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Text(
+                        text = "98XXXXXX21 · Verified",
+                        color = Muted,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(30.dp))
+
+            HorizontalDivider(color = Color(0xFFE0E7F0))
+
+            Spacer(modifier = Modifier.height(24.dp))
+
+            // Profile Settings Card
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = Color.White
+                ),
+                elevation = CardDefaults.cardElevation(0.dp)
+            ) {
+                Column {
+
+                    ProfileMenuRow(
+                        icon = "PERSON",
+                        title = "Personal details",
+                        subtitle = "Name and phone"
+                    )
+
+                    HorizontalDivider(color = Color(0xFFE0E7F0))
+
+                    ProfileMenuRow(
+                        icon = "ⓘ",
+                        title = "Accessibility preferences",
+                        subtitle = "Text size and assistance"
+                    )
+
+                    HorizontalDivider(color = Color(0xFFE0E7F0))
+
+                    ProfileMenuRow(
+                        icon = "🔔",
+                        title = "Notification preferences",
+                        subtitle = "Calls, reminders and updates"
+                    )
+
+                    HorizontalDivider(color = Color(0xFFE0E7F0))
+
+                    ProfileMenuRow(
+                        icon = "☷",
+                        title = "Help and support",
+                        subtitle = "Contact service desk",
+                        showDivider = false
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            // Privacy Information
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(17.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = Color(0xFFE8F7F0)
+                ),
+                elevation = CardDefaults.cardElevation(0.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(18.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "ⓘ",
+                        color = Color(0xFF16804A),
+                        fontSize = 24.sp
+                    )
+
+                    Spacer(modifier = Modifier.width(14.dp))
+
+                    Column {
+                        Text(
+                            text = "QEasy protects your privacy",
+                            color = Color(0xFF08765A),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Spacer(modifier = Modifier.height(5.dp))
+
+                        Text(
+                            text = "Your details are only shared with a service after you join its queue.",
+                            color = Color(0xFF16804A),
+                            fontSize = 12.sp
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(25.dp))
+
+            // Sign Out
+            Text(
+                text = "↪  Sign out",
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(12.dp),
+                color = Color(0xFFD13B45),
+                fontSize = 16.sp,
+                fontWeight = FontWeight.SemiBold,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+
+            Spacer(modifier = Modifier.height(15.dp))
+        }
+
+        // Bottom Navigation
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .border(
+                    width = 1.dp,
+                    color = Color(0xFFE0E7F0)
+                )
+                .padding(vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+
+            BottomProfileItem("⌂", "Home", false)
+            BottomProfileItem("⌕", "Explore", false)
+            BottomProfileItem("☷", "My queues", false)
+            BottomProfileItem("PERSON", "Profile", true)
+        }
+    }
+}
+
+@Composable
+fun ProfileMenuRow(
+    icon: String,
+    title: String,
+    subtitle: String,
+    showDivider: Boolean = true
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 17.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Surface(
+            modifier = Modifier.size(48.dp),
+            shape = RoundedCornerShape(13.dp),
+            color = LightBlue
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                if (icon == "🔔") {
+                    Icon(
+                        imageVector = Icons.Outlined.NotificationsNone,
+                        contentDescription = "Notification preferences",
+                        tint = Blue,
+                        modifier = Modifier.size(23.dp)
+                    )
+                } else if (icon == "PERSON") {
+                    Icon(
+                        imageVector = Icons.Outlined.PersonOutline,
+                        contentDescription = "Personal details",
+                        tint = Blue,
+                        modifier = Modifier.size(23.dp)
+                    )
+                } else {
+                    Text(
+                        text = icon,
+                        color = Blue,
+                        fontSize = 23.sp
+                    )
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.width(15.dp))
+
+        Column(
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = title,
+                color = Navy,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            Spacer(modifier = Modifier.height(4.dp))
+
+            Text(
+                text = subtitle,
+                color = Muted,
+                fontSize = 12.sp
+            )
+        }
+
+        Text(
+            text = "›",
+            color = Navy,
+            fontSize = 27.sp
+        )
+    }
+}
+
+@Composable
+fun BottomProfileItem(
+    icon: String,
+    label: String,
+    selected: Boolean
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        if (icon == "PERSON") {
+            Icon(
+                imageVector = Icons.Outlined.PersonOutline,
+                contentDescription = "Profile",
+                tint = if (selected) Blue else Muted,
+                modifier = Modifier.size(23.dp)
+            )
+        } else {
+            Text(
+                text = icon,
+                color = if (selected) Blue else Muted,
+                fontSize = 23.sp
+            )
+        }
+
+        Spacer(modifier = Modifier.height(4.dp))
+
+        Text(
+            text = label,
+            color = if (selected) Blue else Muted,
+            fontSize = 11.sp,
+            fontWeight = if (selected)
+                FontWeight.Bold else FontWeight.Normal
         )
     }
 }
