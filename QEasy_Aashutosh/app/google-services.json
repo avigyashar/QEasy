@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "135889447060",
+    "project_id": "aashu-50279",
+    "storage_bucket": "aashu-50279.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:135889447060:android:5cea8d75ef2b6c81e2ec81",
+        "android_client_info": {
+          "package_name": "com.example.qeasy_aashutosh"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyB72_vTScOtUM8-3GYSd62i9I3xxjh_Ipw"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
