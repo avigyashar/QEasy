@@ -27,9 +27,11 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NearMe
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -46,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -55,6 +58,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
@@ -160,6 +164,7 @@ fun MapViewScreen(
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedLocation by remember { mutableStateOf<MapLocation?>(sampleMapLocations.first()) }
     var searchQuery by remember { mutableStateOf("") }
+    var zoomLevel by remember { mutableFloatStateOf(1.0f) }
 
     val categories = listOf("All", "Healthcare", "Banking", "Public")
 
@@ -181,10 +186,11 @@ fun MapViewScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            // Interactive Map Canvas
+            // Interactive Map Canvas with Route Lines and Zoom
             StylizedMapCanvas(
                 locations = filteredLocations,
                 selectedLocation = selectedLocation,
+                zoomLevel = zoomLevel,
                 onMarkerClick = { loc ->
                     selectedLocation = loc
                     onLocationSelect(loc)
@@ -255,14 +261,20 @@ fun MapViewScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Category Chips Filter
+                // Category Chips Filter with Location Counts
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     categories.forEach { cat ->
+                        val count = if (cat == "All") {
+                            sampleMapLocations.size
+                        } else {
+                            sampleMapLocations.count { it.category == cat }
+                        }
                         MapCategoryChip(
                             text = cat,
+                            count = count,
                             selected = selectedCategory == cat,
                             onClick = { selectedCategory = cat }
                         )
@@ -270,16 +282,50 @@ fun MapViewScreen(
                 }
             }
 
-            // Map FAB Controls (My Location & View List)
+            // Map Controls (Zoom In, Zoom Out, My Location, View List)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(bottom = 220.dp, end = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                // Zoom In
+                FloatingActionButton(
+                    onClick = {
+                        if (zoomLevel < 2.0f) zoomLevel += 0.25f
+                    },
+                    containerColor = Color.White,
+                    contentColor = DarkBlue,
+                    shape = CircleShape,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Zoom In"
+                    )
+                }
+
+                // Zoom Out
+                FloatingActionButton(
+                    onClick = {
+                        if (zoomLevel > 0.75f) zoomLevel -= 0.25f
+                    },
+                    containerColor = Color.White,
+                    contentColor = DarkBlue,
+                    shape = CircleShape,
+                    modifier = Modifier.size(42.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Remove,
+                        contentDescription = "Zoom Out"
+                    )
+                }
+
+                // Re-center My Location
                 FloatingActionButton(
                     onClick = {
                         selectedLocation = sampleMapLocations.first()
+                        zoomLevel = 1.0f
                     },
                     containerColor = Color.White,
                     contentColor = PrimaryBlue,
@@ -292,6 +338,7 @@ fun MapViewScreen(
                     )
                 }
 
+                // Toggle List View
                 FloatingActionButton(
                     onClick = onBackClick,
                     containerColor = DarkBlue,
@@ -341,6 +388,7 @@ fun MapViewScreen(
 @Composable
 private fun MapCategoryChip(
     text: String,
+    count: Int,
     selected: Boolean,
     onClick: () -> Unit
 ) {
@@ -351,13 +399,30 @@ private fun MapCategoryChip(
         shadowElevation = 3.dp,
         border = if (selected) null else BorderStroke(1.dp, BorderColor)
     ) {
-        Text(
-            text = text,
+        Row(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold,
-            color = if (selected) Color.White else TextGray
-        )
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = text,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) Color.White else TextGray
+            )
+            Spacer(modifier = Modifier.width(4.dp))
+            Surface(
+                shape = CircleShape,
+                color = if (selected) Color.White.copy(alpha = 0.25f) else Color(0xFFF0F4F8)
+            ) {
+                Text(
+                    text = count.toString(),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (selected) Color.White else PrimaryBlue,
+                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                )
+            }
+        }
     }
 }
 
@@ -365,13 +430,16 @@ private fun MapCategoryChip(
 private fun StylizedMapCanvas(
     locations: List<MapLocation>,
     selectedLocation: MapLocation?,
+    zoomLevel: Float,
     onMarkerClick: (MapLocation) -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val widthPx = constraints.maxWidth.toFloat()
-        val heightPx = constraints.maxHeight.toFloat()
+        val widthPx = constraints.maxWidth.toFloat() * zoomLevel
+        val heightPx = constraints.maxHeight.toFloat() * zoomLevel
 
-        // Canvas background with rivers, roads, and parks
+        val userLocation = Offset(widthPx * 0.50f, heightPx * 0.50f)
+
+        // Canvas background with rivers, roads, route lines, and parks
         Canvas(modifier = Modifier.fillMaxSize()) {
             // Draw Parks
             drawRect(
@@ -446,21 +514,33 @@ private fun StylizedMapCanvas(
                 strokeWidth = 10.dp.toPx()
             )
 
+            // Draw Dashed Route Path to Selected Location
+            selectedLocation?.let { selected ->
+                val targetOffset = Offset(selected.normX * widthPx, selected.normY * heightPx)
+                drawLine(
+                    color = PrimaryBlue,
+                    start = userLocation,
+                    end = targetOffset,
+                    strokeWidth = 4.dp.toPx(),
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(20f, 15f), 0f)
+                )
+            }
+
             // User Current Location Pulse Dot
             drawCircle(
                 color = PrimaryBlue.copy(alpha = 0.25f),
                 radius = 24.dp.toPx(),
-                center = Offset(widthPx * 0.50f, heightPx * 0.50f)
+                center = userLocation
             )
             drawCircle(
                 color = PrimaryBlue,
                 radius = 8.dp.toPx(),
-                center = Offset(widthPx * 0.50f, heightPx * 0.50f)
+                center = userLocation
             )
             drawCircle(
                 color = Color.White,
                 radius = 3.dp.toPx(),
-                center = Offset(widthPx * 0.50f, heightPx * 0.50f)
+                center = userLocation
             )
         }
 
