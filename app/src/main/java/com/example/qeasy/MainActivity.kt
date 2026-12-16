@@ -113,8 +113,16 @@ val queueList = listOf(
 @Composable
 fun ExploreQueueScreen() {
 
+    var showMapView by remember { mutableStateOf(false) }
     var searchText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
+
+    if (showMapView) {
+        MapViewScreen(
+            onBackClick = { showMapView = false }
+        )
+        return
+    }
 
     val categories = listOf(
         "All",
@@ -219,7 +227,7 @@ fun ExploreQueueScreen() {
 
                 TextButton(
                     onClick = {
-                        // Add map screen navigation here
+                        showMapView = true
                     },
                     contentPadding = PaddingValues(0.dp)
                 ) {
