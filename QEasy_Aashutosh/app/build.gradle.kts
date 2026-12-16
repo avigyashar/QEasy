@@ -11,7 +11,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.example.qeasy_aashutosh"
+        applicationId = "com.example.qeasy"
         minSdk = 27
         targetSdk = 37
         versionCode = 1

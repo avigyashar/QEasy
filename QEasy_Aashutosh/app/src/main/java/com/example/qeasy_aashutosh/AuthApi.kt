@@ -11,7 +11,8 @@ data class AppUser(val id: Int, val name: String?, val mobile: String, val role:
 object AuthApi {
     // 10.0.2.2 means "my computer" from the Android emulator.
     // On a real phone, use your computer's Wi-Fi IP address. Use https:// when deployed.
-    private const val BASE_URL = "http://10.0.2.2:8080"
+    private const val BASE_URL = "http://127.0.0.1:8080"
+
 
     suspend fun login(idToken: String): AppUser = withContext(Dispatchers.IO) {
         val connection = URL("$BASE_URL/auth/login").openConnection() as HttpURLConnection
