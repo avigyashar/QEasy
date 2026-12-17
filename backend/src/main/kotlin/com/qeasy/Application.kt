@@ -4,6 +4,7 @@ import com.google.auth.oauth2.GoogleCredentials
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.cloud.FirestoreClient
 import io.ktor.http.HttpStatusCode
 import io.ktor.serialization.kotlinx.json.json
 import io.ktor.server.application.Application
@@ -21,32 +22,35 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class User(
-    val userId: Int,
+    val userId: String,
     val name: String?,
     val mobile: String,
     val role: String,
     val priorityStatus: String,
 )
 
-// Returns the verified mobile number inside a Firebase ID token, or null if the token is bad.
+data class VerifiedPhone(val uid: String, val mobile: String)
+
+// Returns the Firebase user id and verified mobile number inside an ID token, or null if the token is bad.
 fun interface TokenVerifier {
-    fun verifiedMobile(idToken: String): String?
+    fun verify(idToken: String): VerifiedPhone?
 }
 
-fun Application.module(users: UserRepository, verifier: TokenVerifier) {
+fun Application.module(users: UserRepository, verifier: TokenVerifier, resets: PasswordResetService) {
     install(ContentNegotiation) { json() }
     routing {
+        passwordResetRoutes(resets)
         post("/auth/login") {
             val token = call.request.header("Authorization")
                 ?.takeIf { it.startsWith("Bearer ") }
                 ?.removePrefix("Bearer ")
-            // The mobile number comes from the verified token, never from what the client types.
-            val mobile = token?.let { withContext(Dispatchers.IO) { verifier.verifiedMobile(it) } }
-            if (mobile == null) {
+            // The user id and mobile number come from the verified token, never from what the client types.
+            val verified = token?.let { withContext(Dispatchers.IO) { verifier.verify(it) } }
+            if (verified == null) {
                 call.respond(HttpStatusCode.Unauthorized)
                 return@post
             }
-            call.respond(withContext(Dispatchers.IO) { users.findOrCreate(mobile) })
+            call.respond(withContext(Dispatchers.IO) { users.findOrCreate(verified.uid, verified.mobile) })
         }
     }
 }
@@ -59,16 +63,34 @@ fun main() {
     )
     val verifier = TokenVerifier { idToken ->
         try {
-            FirebaseAuth.getInstance().verifyIdToken(idToken).claims["phone_number"] as? String
+            val decoded = FirebaseAuth.getInstance().verifyIdToken(idToken)
+            (decoded.claims["phone_number"] as? String)?.let { VerifiedPhone(decoded.uid, it) }
         } catch (e: Exception) {
             println("Token rejected: ${e.message}")
             null
         }
     }
-    val users = PostgresUserRepository.connect(
-        url = System.getenv("DB_URL") ?: "jdbc:postgresql://localhost:5432/qeasy",
-        user = System.getenv("DB_USER") ?: "postgres",
-        password = System.getenv("DB_PASSWORD") ?: error("Set the DB_PASSWORD environment variable"),
+    // The database is Firestore, in the same Firebase project as the login. No separate database to run.
+    val db = FirestoreClient.getFirestore()
+    val users = FirestoreUserRepository(db)
+    val mailer = createEmailSender()
+    val resets = PasswordResetService(FirestorePasswordResetRepository(db), mailer)
+    embeddedServer(Netty, port = 8080, host = "0.0.0.0") { module(users, verifier, resets) }.start(wait = true)
+}
+
+// Real email when SMTP_USER and SMTP_PASSWORD are set, otherwise the code is printed in this terminal.
+private fun createEmailSender(): EmailSender {
+    val user = System.getenv("SMTP_USER")
+    val password = System.getenv("SMTP_PASSWORD")
+    if (user.isNullOrBlank() || password.isNullOrBlank()) {
+        println("SMTP_USER / SMTP_PASSWORD not set: reset codes will be printed here, not emailed.")
+        return ConsoleEmailSender()
+    }
+    return SmtpEmailSender(
+        host = System.getenv("SMTP_HOST") ?: "smtp.gmail.com",
+        port = System.getenv("SMTP_PORT")?.toInt() ?: 587,
+        user = user,
+        password = password,
+        from = System.getenv("SMTP_FROM") ?: user,
     )
-    embeddedServer(Netty, port = 8080, host = "0.0.0.0") { module(users, verifier) }.start(wait = true)
 }

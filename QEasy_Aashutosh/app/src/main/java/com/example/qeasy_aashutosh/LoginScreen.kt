@@ -14,6 +14,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -31,7 +32,8 @@ import androidx.compose.ui.unit.sp
 fun LoginBody(
     isLoading: Boolean = false,
     error: String? = null,
-    onSendOtpClick: (String) -> Unit = {}
+    onSendOtpClick: (String) -> Unit = {},
+    onForgotPasswordClick: () -> Unit = {}
 ) {
     var mobileNumber by rememberSaveable { mutableStateOf("") }
 
@@ -76,6 +78,10 @@ fun LoginBody(
         }
         Spacer(Modifier.height(16.dp))
         Text("We'll text you a 6-digit code. No password needed.", fontSize = 12.sp, color = Color(0xFF607289))
+        Spacer(Modifier.height(8.dp))
+        TextButton(onClick = onForgotPasswordClick) {
+            Text("Forgot password?", fontSize = 13.sp, fontWeight = FontWeight.W700, color = Color(0xFF3D85F1))
+        }
     }
 }
 

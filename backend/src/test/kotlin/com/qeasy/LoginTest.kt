@@ -10,27 +10,24 @@ import kotlin.test.assertContains
 import kotlin.test.assertEquals
 
 class LoginTest {
-    private val users = object : UserRepository {
-        override fun findOrCreate(mobile: String) = User(1, null, mobile, "customer", "none")
-    }
-    private val verifier = TokenVerifier { if (it == "good") "+9779812345678" else null }
+    private val resets = PasswordResetService(FakeResetRepo(emptyMap()), FakeMailer())
 
     @Test
     fun missingTokenIsRejected() = testApplication {
-        application { module(users, verifier) }
+        application { module(fakeUsers, fakeVerifier, resets) }
         assertEquals(HttpStatusCode.Unauthorized, client.post("/auth/login").status)
     }
 
     @Test
     fun badTokenIsRejected() = testApplication {
-        application { module(users, verifier) }
+        application { module(fakeUsers, fakeVerifier, resets) }
         val response = client.post("/auth/login") { header("Authorization", "Bearer bad") }
         assertEquals(HttpStatusCode.Unauthorized, response.status)
     }
 
     @Test
     fun goodTokenLogsIn() = testApplication {
-        application { module(users, verifier) }
+        application { module(fakeUsers, fakeVerifier, resets) }
         val response = client.post("/auth/login") { header("Authorization", "Bearer good") }
         assertEquals(HttpStatusCode.OK, response.status)
         assertContains(response.bodyAsText(), "+9779812345678")

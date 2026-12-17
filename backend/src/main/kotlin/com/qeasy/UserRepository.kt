@@ -1,50 +1,39 @@
 package com.qeasy
 
-import com.zaxxer.hikari.HikariConfig
-import com.zaxxer.hikari.HikariDataSource
-import javax.sql.DataSource
+import com.google.cloud.firestore.Firestore
+import java.util.concurrent.ExecutionException
 
 interface UserRepository {
-    fun findOrCreate(mobile: String): User
+    fun findOrCreate(uid: String, mobile: String): User
 }
 
-class PostgresUserRepository(private val dataSource: DataSource) : UserRepository {
+// Users live in the Firestore collection "users". The document id is the Firebase user id.
+class FirestoreUserRepository(private val db: Firestore) : UserRepository {
+    private val users = db.collection("users")
 
-    override fun findOrCreate(mobile: String): User = dataSource.connection.use { db ->
-        // Does nothing if the number is already registered, so two logins cannot make two users.
-        db.prepareStatement("INSERT INTO users (mobile) VALUES (?) ON CONFLICT (mobile) DO NOTHING").use {
-            it.setString(1, mobile)
-            it.executeUpdate()
-        }
-        db.prepareStatement(
-            "SELECT user_id, name, mobile, role, priority_status FROM users WHERE mobile = ?"
-        ).use { query ->
-            query.setString(1, mobile)
-            query.executeQuery().use { row ->
-                check(row.next()) { "User was not saved" }
-                User(
-                    userId = row.getInt("user_id"),
-                    name = row.getString("name"),
-                    mobile = row.getString("mobile"),
-                    role = row.getString("role"),
-                    priorityStatus = row.getString("priority_status"),
+    override fun findOrCreate(uid: String, mobile: String): User {
+        val ref = users.document(uid)
+        try {
+            // create() fails if the document exists, so two logins cannot make two users.
+            ref.create(
+                mapOf(
+                    "mobile" to mobile,
+                    "role" to "customer",
+                    "priorityStatus" to "none",
+                    "createdAt" to System.currentTimeMillis(),
                 )
-            }
+            ).get()
+        } catch (e: ExecutionException) {
+            // Already registered from an earlier login: that is fine. A real problem shows up below.
         }
-    }
-
-    companion object {
-        fun connect(url: String, user: String, password: String): PostgresUserRepository {
-            val source = HikariDataSource(HikariConfig().apply {
-                jdbcUrl = url
-                username = user
-                this.password = password
-                maximumPoolSize = 10
-            })
-            // Creates the table on first run.
-            val schema = object {}.javaClass.getResource("/schema.sql")!!.readText()
-            source.connection.use { db -> db.createStatement().use { it.execute(schema) } }
-            return PostgresUserRepository(source)
-        }
+        val snap = ref.get().get()
+        check(snap.exists()) { "User was not saved" }
+        return User(
+            userId = snap.id,
+            name = snap.getString("name"),
+            mobile = snap.getString("mobile") ?: mobile,
+            role = snap.getString("role") ?: "customer",
+            priorityStatus = snap.getString("priorityStatus") ?: "none",
+        )
     }
 }

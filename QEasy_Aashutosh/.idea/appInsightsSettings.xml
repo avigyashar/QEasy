@@ -8,10 +8,10 @@
             <InsightsFilterSettings>
               <option name="connection">
                 <ConnectionSetting>
-                  <option name="appId" value="com.example.qeasy_aashutosh" />
-                  <option name="mobileSdkAppId" value="1:135889447060:android:5cea8d75ef2b6c81e2ec81" />
-                  <option name="projectId" value="aashu-50279" />
-                  <option name="projectNumber" value="135889447060" />
+                  <option name="appId" value="com.example.qeasy" />
+                  <option name="mobileSdkAppId" value="1:728865042129:android:1e8ebbfe8778379c11dff0" />
+                  <option name="projectId" value="qeasy-ad46e" />
+                  <option name="projectNumber" value="728865042129" />
                 </ConnectionSetting>
               </option>
               <option name="signal" value="SIGNAL_UNSPECIFIED" />

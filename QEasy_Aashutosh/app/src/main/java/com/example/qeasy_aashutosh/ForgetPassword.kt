@@ -29,7 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -55,10 +55,12 @@ class ForgetPassword : ComponentActivity() {
 
 @Composable
 fun ForgetPasswordBody(
-    onSendOtpClick: () -> Unit = {},
+    isLoading: Boolean = false,
+    error: String? = null,
+    onSendCodeClick: (String) -> Unit = {},
     onBackToLoginClick: () -> Unit = {}
 ) {
-    var mobileNumber by remember { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
 
     Column(
         modifier = Modifier
@@ -120,7 +122,7 @@ fun ForgetPasswordBody(
 
         // Subtitle Description
         Text(
-            text = "No worries. Enter your registered mobile number and we'll send you an OTP to reset your password.",
+            text = "No worries. Enter your registered email address and we'll send you a 6-digit code to reset your password.",
             style = TextStyle(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Normal,
@@ -133,7 +135,7 @@ fun ForgetPasswordBody(
 
         // Input Label
         Text(
-            text = "Mobile number",
+            text = "Email address",
             style = TextStyle(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -143,13 +145,13 @@ fun ForgetPasswordBody(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Outlined Mobile Number TextField
+        // Outlined Email TextField
         OutlinedTextField(
-            value = mobileNumber,
-            onValueChange = { mobileNumber = it },
+            value = email,
+            onValueChange = { email = it },
             placeholder = {
                 Text(
-                    text = "98XXXXXXXX",
+                    text = "you@example.com",
                     color = Color(0xFF9CA3AF),
                     fontSize = 15.sp
                 )
@@ -163,14 +165,14 @@ fun ForgetPasswordBody(
                 unfocusedContainerColor = Color.White
             ),
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
         )
 
         Spacer(modifier = Modifier.height(8.dp))
 
         // Helper Text
         Text(
-            text = "You'll receive a 6-digit code by SMS.",
+            text = "You'll receive a 6-digit code by email.",
             style = TextStyle(
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Normal,
@@ -178,11 +180,17 @@ fun ForgetPasswordBody(
             )
         )
 
+        if (error != null) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Text(text = error, fontSize = 13.sp, color = Color(0xFFDC2626))
+        }
+
         Spacer(modifier = Modifier.height(32.dp))
 
-        // Send OTP Button
+        // Send code Button
         Button(
-            onClick = { onSendOtpClick() },
+            onClick = { onSendCodeClick(email) },
+            enabled = !isLoading,
             modifier = Modifier
                 .fillMaxWidth()
                 .height(52.dp),
@@ -192,7 +200,7 @@ fun ForgetPasswordBody(
             )
         ) {
             Text(
-                text = "Send OTP",
+                text = if (isLoading) "Please wait..." else "Send code",
                 style = TextStyle(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,

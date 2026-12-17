@@ -16,7 +16,7 @@ import com.google.firebase.auth.PhoneAuthProvider
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
-enum class AuthScreen { Login, Otp, Home }
+enum class AuthScreen { Login, Otp, Home, ForgotPassword }
 
 class AuthViewModel : ViewModel() {
     private val auth = FirebaseAuth.getInstance()
@@ -68,6 +68,11 @@ class AuthViewModel : ViewModel() {
             return
         }
         signIn(PhoneAuthProvider.getCredential(id, code))
+    }
+
+    fun openForgotPassword() {
+        screen = AuthScreen.ForgotPassword
+        error = null
     }
 
     fun backToLogin() {

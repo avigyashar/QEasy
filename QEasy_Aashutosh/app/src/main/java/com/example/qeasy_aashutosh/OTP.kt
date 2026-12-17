@@ -55,7 +55,9 @@ class OTP : ComponentActivity() {
 
 @Composable
 fun OTPBody(
-    phoneNumber: String = "+97798XXXXXXXX",
+    sentTo: String = "+97798XXXXXXXX",
+    title: String = "Verify OTP",
+    resendSeconds: Int = 30,
     isLoading: Boolean = false,
     error: String? = null,
     resendKey: Int = 0,
@@ -64,10 +66,10 @@ fun OTPBody(
     onBackClick: () -> Unit = {}
 ) {
     var otpCode by rememberSaveable { mutableStateOf("") }
-    var secondsRemaining by remember { mutableIntStateOf(30) }
+    var secondsRemaining by remember { mutableIntStateOf(resendSeconds) }
 
     LaunchedEffect(resendKey) {
-        secondsRemaining = 30
+        secondsRemaining = resendSeconds
         while (secondsRemaining > 0) {
             delay(1000)
             secondsRemaining--
@@ -98,10 +100,10 @@ fun OTPBody(
             )
         }
         Spacer(Modifier.height(32.dp))
-        Text("Verify OTP", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
+        Text(title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
         Spacer(Modifier.height(8.dp))
         Text("Enter the 6-digit code we sent to", fontSize = 14.sp, color = Color(0xFF6B7280))
-        Text(phoneNumber, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
+        Text(sentTo, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = Color(0xFF111827))
         Spacer(Modifier.height(28.dp))
 
         // One hidden text field drawn as 6 boxes, so typing, deleting and pasting all work.
