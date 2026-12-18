@@ -36,10 +36,16 @@ fun interface TokenVerifier {
     fun verify(idToken: String): VerifiedPhone?
 }
 
-fun Application.module(users: UserRepository, verifier: TokenVerifier, resets: PasswordResetService) {
+fun Application.module(
+    users: UserRepository,
+    verifier: TokenVerifier,
+    resets: PasswordResetService,
+    queues: QueueService? = null,
+) {
     install(ContentNegotiation) { json() }
     routing {
         passwordResetRoutes(resets)
+        if (queues != null) queueRoutes(queues, users, verifier)
         post("/auth/login") {
             val token = call.request.header("Authorization")
                 ?.takeIf { it.startsWith("Bearer ") }
@@ -75,7 +81,11 @@ fun main() {
     val users = FirestoreUserRepository(db)
     val mailer = createEmailSender()
     val resets = PasswordResetService(FirestorePasswordResetRepository(db), mailer)
-    embeddedServer(Netty, port = 8080, host = "0.0.0.0") { module(users, verifier, resets) }.start(wait = true)
+    val queueRepo = FirestoreQueueRepository(db)
+    // One demo queue so the app has something to join (matches the City Clinic in the prototype).
+    queueRepo.ensureQueue(QueueInfo("city-clinic", "City Clinic", WaitTime.DEFAULT_MINUTES, 1, 0))
+    val queues = QueueService(queueRepo)
+    embeddedServer(Netty, port = 8080, host = "0.0.0.0") { module(users, verifier, resets, queues) }.start(wait = true)
 }
 
 // Real email when SMTP_USER and SMTP_PASSWORD are set, otherwise the code is printed in this terminal.
