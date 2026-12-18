@@ -1,0 +1,26 @@
+# macOS
+.DS_Store
+
+# Android Studio
+.idea/
+*.iml
+
+# Gradle
+.gradle/
+**/.gradle/
+**/build/
+gradle-app.setting
+
+# Kotlin
+.kotlin/
+
+# Local configuration
+local.properties
+
+# Android build files
+.captures/
+.externalNativeBuild/
+.cxx/
+
+# Backup folders
+QEasy_Aashutosh_backup/
