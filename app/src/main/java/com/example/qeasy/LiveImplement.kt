@@ -18,9 +18,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -44,7 +48,15 @@ private val QEasyBorder = Color(0xFFE2E9F1)
 private val QEasyBackground = Color(0xFFF8FAFD)
 
 @Composable
-fun LiveQueueScreen() {
+fun LiveQueueScreen(
+    locationName: String = "CityCare Clinic",
+    serviceName: String = "General OPD",
+    ticketNumber: String = "A-048",
+    nowServing: String = "A-042",
+    waitTimeMinutes: Int = 18,
+    positionAhead: Int = 6,
+    onBackClick: (() -> Unit)? = null
+) {
     Scaffold(
         containerColor = QEasyBackground,
         bottomBar = {
@@ -59,20 +71,35 @@ fun LiveQueueScreen() {
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            // Header
-            Column {
-                Text(
-                    text = "CityCare Clinic",
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = QEasyInk
-                )
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    text = "General OPD • Ticket #A-048",
-                    fontSize = 13.sp,
-                    color = QEasyMuted
-                )
+            // Header with Back Option
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                if (onBackClick != null) {
+                    IconButton(onClick = onBackClick) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = QEasyInk
+                        )
+                    }
+                    Spacer(Modifier.width(4.dp))
+                }
+                Column {
+                    Text(
+                        text = locationName,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = QEasyInk
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        text = "$serviceName • Ticket #$ticketNumber",
+                        fontSize = 13.sp,
+                        color = QEasyMuted
+                    )
+                }
             }
 
             // Queue Ticket Card
@@ -93,7 +120,7 @@ fun LiveQueueScreen() {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        text = "A-048",
+                        text = ticketNumber,
                         modifier = Modifier.fillMaxWidth(),
                         textAlign = TextAlign.Center,
                         fontSize = 48.sp,
@@ -114,25 +141,28 @@ fun LiveQueueScreen() {
                         Column(modifier = Modifier.weight(1f)) {
                             Text("NOW SERVING", fontSize = 11.sp, color = QEasyMuted)
                             Spacer(Modifier.height(8.dp))
-                            Text("A-042", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = QEasyInk)
+                            Text(nowServing, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = QEasyInk)
                         }
                         Column(horizontalAlignment = Alignment.End) {
                             Text("YOUR POSITION", fontSize = 11.sp, color = QEasyMuted)
                             Spacer(Modifier.height(8.dp))
-                            Text("#7", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = QEasyInk)
+                            Text("#$positionAhead", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = QEasyInk)
                         }
                     }
                 }
             }
 
-            WaitEstimateCard()
+            WaitEstimateCard(waitTimeMinutes = waitTimeMinutes, positionAhead = positionAhead)
             QueueUpdateCard()
         }
     }
 }
 
 @Composable
-private fun WaitEstimateCard() {
+private fun WaitEstimateCard(
+    waitTimeMinutes: Int,
+    positionAhead: Int
+) {
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
@@ -143,9 +173,9 @@ private fun WaitEstimateCard() {
             Text("ESTIMATED WAIT", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = QEasyMuted)
             Spacer(Modifier.height(8.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("18 min", fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, color = QEasyInk)
+                Text("$waitTimeMinutes min", fontSize = 29.sp, fontWeight = FontWeight.ExtraBold, color = QEasyInk)
                 Spacer(Modifier.weight(1f))
-                Text("6 people ahead", fontSize = 12.sp, color = QEasyMuted)
+                Text("$positionAhead people ahead", fontSize = 12.sp, color = QEasyMuted)
             }
             Spacer(Modifier.height(12.dp))
             LinearProgressIndicator(

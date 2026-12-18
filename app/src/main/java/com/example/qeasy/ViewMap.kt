@@ -27,12 +27,19 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NearMe
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,6 +50,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -64,6 +72,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
 
 // Map View Theme Colors
 private val MapBackground = Color(0xFFEAF2F8)
@@ -78,7 +87,7 @@ private val HealthcareColor = Color(0xFFE53935)
 private val BankingColor = Color(0xFF1E88E5)
 private val PublicColor = Color(0xFF43A047)
 
-// Data model for map location points
+// Detailed Data Model for Map Service Locations
 data class MapLocation(
     val id: String,
     val name: String,
@@ -88,11 +97,16 @@ data class MapLocation(
     val waitTime: Int,
     val distance: String,
     val address: String,
+    val operatingHours: String,
+    val phone: String,
+    val totalInQueue: Int,
+    val activeCounters: Int,
+    val rating: Double,
     val normX: Float, // 0.0f to 1.0f on map canvas
     val normY: Float, // 0.0f to 1.0f on map canvas
 )
 
-// Sample Map Locations
+// Sample Map Locations with Rich Service Details
 val sampleMapLocations = listOf(
     MapLocation(
         id = "1",
@@ -103,6 +117,11 @@ val sampleMapLocations = listOf(
         waitTime = 18,
         distance = "0.8 km",
         address = "123 Health Ave, Sector 4",
+        operatingHours = "Mon - Sat: 08:00 AM - 06:00 PM",
+        phone = "+1 (555) 019-2834",
+        totalInQueue = 14,
+        activeCounters = 3,
+        rating = 4.8,
         normX = 0.45f,
         normY = 0.35f
     ),
@@ -115,6 +134,11 @@ val sampleMapLocations = listOf(
         waitTime = 12,
         distance = "1.2 km",
         address = "45 Financial Blvd, Downtown",
+        operatingHours = "Mon - Fri: 09:00 AM - 04:00 PM",
+        phone = "+1 (555) 482-1059",
+        totalInQueue = 8,
+        activeCounters = 4,
+        rating = 4.6,
         normX = 0.70f,
         normY = 0.48f
     ),
@@ -127,6 +151,11 @@ val sampleMapLocations = listOf(
         waitTime = 29,
         distance = "2.5 km",
         address = "89 Civic Plaza, City Center",
+        operatingHours = "Mon - Fri: 10:00 AM - 05:00 PM",
+        phone = "+1 (555) 902-3148",
+        totalInQueue = 22,
+        activeCounters = 2,
+        rating = 4.3,
         normX = 0.28f,
         normY = 0.62f
     ),
@@ -139,6 +168,11 @@ val sampleMapLocations = listOf(
         waitTime = 5,
         distance = "3.1 km",
         address = "200 Metro Road, West End",
+        operatingHours = "Daily: 24 Hours Emergency & OPD",
+        phone = "+1 (555) 731-9920",
+        totalInQueue = 3,
+        activeCounters = 5,
+        rating = 4.9,
         normX = 0.82f,
         normY = 0.25f
     ),
@@ -151,6 +185,11 @@ val sampleMapLocations = listOf(
         waitTime = 22,
         distance = "1.9 km",
         address = "12 Commerce St, Financial District",
+        operatingHours = "Mon - Fri: 09:30 AM - 03:30 PM",
+        phone = "+1 (555) 349-8812",
+        totalInQueue = 16,
+        activeCounters = 3,
+        rating = 4.5,
         normX = 0.20f,
         normY = 0.28f
     )
@@ -159,12 +198,14 @@ val sampleMapLocations = listOf(
 @Composable
 fun MapViewScreen(
     onBackClick: () -> Unit = {},
-    onLocationSelect: (MapLocation) -> Unit = {}
+    onLocationSelect: (MapLocation) -> Unit = {},
+    onJoinQueue: (MapLocation) -> Unit = {}
 ) {
     var selectedCategory by remember { mutableStateOf("All") }
     var selectedLocation by remember { mutableStateOf<MapLocation?>(sampleMapLocations.first()) }
     var searchQuery by remember { mutableStateOf("") }
     var zoomLevel by remember { mutableFloatStateOf(1.0f) }
+    var showDetailDialog by remember { mutableStateOf(false) }
 
     val categories = listOf("All", "Healthcare", "Banking", "Public")
 
@@ -197,13 +238,13 @@ fun MapViewScreen(
                 }
             )
 
-            // Top Header & Filters Overlay
+            // Top Header & Search Filters Overlay
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
-                // Search & Back Bar
+                // Search Bar
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.White,
@@ -261,7 +302,7 @@ fun MapViewScreen(
 
                 Spacer(modifier = Modifier.height(12.dp))
 
-                // Category Chips Filter with Location Counts
+                // Category Filter Chips
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -282,46 +323,33 @@ fun MapViewScreen(
                 }
             }
 
-            // Map Controls (Zoom In, Zoom Out, My Location, View List)
+            // Map FAB Controls (Zoom In, Zoom Out, My Location, View List)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(bottom = 220.dp, end = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                // Zoom In
                 FloatingActionButton(
-                    onClick = {
-                        if (zoomLevel < 2.0f) zoomLevel += 0.25f
-                    },
+                    onClick = { if (zoomLevel < 2.0f) zoomLevel += 0.25f },
                     containerColor = Color.White,
                     contentColor = DarkBlue,
                     shape = CircleShape,
                     modifier = Modifier.size(42.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Zoom In"
-                    )
+                    Icon(imageVector = Icons.Default.Add, contentDescription = "Zoom In")
                 }
 
-                // Zoom Out
                 FloatingActionButton(
-                    onClick = {
-                        if (zoomLevel > 0.75f) zoomLevel -= 0.25f
-                    },
+                    onClick = { if (zoomLevel > 0.75f) zoomLevel -= 0.25f },
                     containerColor = Color.White,
                     contentColor = DarkBlue,
                     shape = CircleShape,
                     modifier = Modifier.size(42.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Remove,
-                        contentDescription = "Zoom Out"
-                    )
+                    Icon(imageVector = Icons.Default.Remove, contentDescription = "Zoom Out")
                 }
 
-                // Re-center My Location
                 FloatingActionButton(
                     onClick = {
                         selectedLocation = sampleMapLocations.first()
@@ -332,13 +360,9 @@ fun MapViewScreen(
                     shape = CircleShape,
                     modifier = Modifier.size(46.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.MyLocation,
-                        contentDescription = "My Location"
-                    )
+                    Icon(imageVector = Icons.Default.MyLocation, contentDescription = "My Location")
                 }
 
-                // Toggle List View
                 FloatingActionButton(
                     onClick = onBackClick,
                     containerColor = DarkBlue,
@@ -346,14 +370,11 @@ fun MapViewScreen(
                     shape = CircleShape,
                     modifier = Modifier.size(46.dp)
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.List,
-                        contentDescription = "List View"
-                    )
+                    Icon(imageVector = Icons.AutoMirrored.Filled.List, contentDescription = "List View")
                 }
             }
 
-            // Bottom Location Details Carousel Card
+            // Bottom Location Details Carousel
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -376,9 +397,268 @@ fun MapViewScreen(
                         MapLocationCard(
                             location = loc,
                             isSelected = selectedLocation?.id == loc.id,
-                            onClick = { selectedLocation = loc }
+                            onClick = { selectedLocation = loc },
+                            onOpenDetails = {
+                                selectedLocation = loc
+                                showDetailDialog = true
+                            },
+                            onJoinQueue = {
+                                onJoinQueue(loc)
+                            }
                         )
                     }
+                }
+            }
+
+            // Location Detail Modal Dialog
+            if (showDetailDialog && selectedLocation != null) {
+                LocationDetailModalDialog(
+                    location = selectedLocation!!,
+                    onDismiss = { showDetailDialog = false },
+                    onConfirmJoin = { loc ->
+                        showDetailDialog = false
+                        onJoinQueue(loc)
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocationDetailModalDialog(
+    location: MapLocation,
+    onDismiss: () -> Unit,
+    onConfirmJoin: (MapLocation) -> Unit
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = Color.White,
+            shadowElevation = 12.dp,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp)
+            ) {
+                // Header & Close Button
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = when (location.category) {
+                            "Healthcare" -> HealthcareColor.copy(alpha = 0.12f)
+                            "Banking" -> BankingColor.copy(alpha = 0.12f)
+                            else -> PublicColor.copy(alpha = 0.12f)
+                        }
+                    ) {
+                        Text(
+                            text = location.category.uppercase(),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = when (location.category) {
+                                "Healthcare" -> HealthcareColor
+                                "Banking" -> BankingColor
+                                else -> PublicColor
+                            },
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
+
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = TextGray
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                Text(
+                    text = location.name,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = DarkBlue
+                )
+
+                Text(
+                    text = location.service,
+                    fontSize = 13.sp,
+                    color = TextGray
+                )
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Star,
+                        contentDescription = "Rating",
+                        tint = Color(0xFFFFB300),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "${location.rating}",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DarkBlue
+                    )
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Icon(
+                        imageVector = Icons.Default.NearMe,
+                        contentDescription = "Distance",
+                        tint = PrimaryBlue,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "${location.distance} away",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryBlue
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = BorderColor, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Facility Info List
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.LocationOn,
+                            contentDescription = "Address",
+                            tint = TextGray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = location.address,
+                            fontSize = 12.sp,
+                            color = DarkBlue
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.AccessTime,
+                            contentDescription = "Hours",
+                            tint = TextGray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = location.operatingHours,
+                            fontSize = 12.sp,
+                            color = DarkBlue
+                        )
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Default.Call,
+                            contentDescription = "Phone",
+                            tint = TextGray,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = location.phone,
+                            fontSize = 12.sp,
+                            color = DarkBlue
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                // Live Queue Analytics Grid
+                Surface(
+                    shape = RoundedCornerShape(14.dp),
+                    color = Color(0xFFF6FAFF),
+                    border = BorderStroke(1.dp, Color(0xFFD6E6FB))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(14.dp),
+                        horizontalArrangement = Arrangement.SpaceAround
+                    ) {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("NOW SERVING", fontSize = 10.sp, color = TextGray)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(location.queueNumber, fontSize = 16.sp, fontWeight = FontWeight.ExtraBold, color = DarkBlue)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("IN QUEUE", fontSize = 10.sp, color = TextGray)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text("${location.totalInQueue} people", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = DarkBlue)
+                        }
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text("EST. WAIT", fontSize = 10.sp, color = TextGray)
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text("${location.waitTime} min", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                // Action Buttons
+                Button(
+                    onClick = { onConfirmJoin(location) },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = PrimaryBlue)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ConfirmationNumber,
+                        contentDescription = "Take Ticket",
+                        tint = Color.White,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "Confirm & Join Remote Queue",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(40.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, BorderColor)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Directions,
+                        contentDescription = "Directions",
+                        tint = PrimaryBlue,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "Get Navigation Directions",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = PrimaryBlue
+                    )
                 }
             }
         }
@@ -620,7 +900,9 @@ private fun StylizedMapCanvas(
 private fun MapLocationCard(
     location: MapLocation,
     isSelected: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onOpenDetails: () -> Unit,
+    onJoinQueue: () -> Unit
 ) {
     Card(
         modifier = Modifier
@@ -742,23 +1024,45 @@ private fun MapLocationCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            Button(
-                onClick = { /* Join remote queue action */ },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp),
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = PrimaryBlue
-                ),
-                contentPadding = PaddingValues(0.dp)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "Join Remote Queue",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
+                OutlinedButton(
+                    onClick = onOpenDetails,
+                    modifier = Modifier
+                        .weight(0.9f)
+                        .height(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, BorderColor),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        text = "Details",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = DarkBlue
+                    )
+                }
+
+                Button(
+                    onClick = onJoinQueue,
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(36.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = PrimaryBlue
+                    ),
+                    contentPadding = PaddingValues(0.dp)
+                ) {
+                    Text(
+                        text = "Join Queue",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
+                }
             }
         }
     }

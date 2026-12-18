@@ -114,12 +114,37 @@ val queueList = listOf(
 fun ExploreQueueScreen() {
 
     var showMapView by remember { mutableStateOf(false) }
+    var activeLiveTicket by remember { mutableStateOf<QueueItem?>(null) }
     var searchText by remember { mutableStateOf("") }
     var selectedCategory by remember { mutableStateOf("All") }
 
+    if (activeLiveTicket != null) {
+        val ticket = activeLiveTicket!!
+        LiveQueueScreen(
+            locationName = ticket.name,
+            serviceName = ticket.service,
+            ticketNumber = "A-049",
+            nowServing = ticket.queueNumber,
+            waitTimeMinutes = ticket.waitTime,
+            positionAhead = 7,
+            onBackClick = { activeLiveTicket = null }
+        )
+        return
+    }
+
     if (showMapView) {
         MapViewScreen(
-            onBackClick = { showMapView = false }
+            onBackClick = { showMapView = false },
+            onJoinQueue = { mapLoc ->
+                showMapView = false
+                activeLiveTicket = QueueItem(
+                    name = mapLoc.name,
+                    service = mapLoc.service,
+                    queueNumber = mapLoc.queueNumber,
+                    waitTime = mapLoc.waitTime,
+                    category = mapLoc.category
+                )
+            }
         )
         return
     }
@@ -251,7 +276,10 @@ fun ExploreQueueScreen() {
 
                 items(items = filteredQueues, key = { it.name }) { queue ->
 
-                    QueueCard(queue = queue)
+                    QueueCard(
+                        queue = queue,
+                        onClick = { activeLiveTicket = queue }
+                    )
                 }
 
                 if (filteredQueues.isEmpty()) {
@@ -349,9 +377,13 @@ fun CategoryChip(
 }
 
 @Composable
-fun QueueCard(queue: QueueItem) {
+fun QueueCard(
+    queue: QueueItem,
+    onClick: () -> Unit = {}
+) {
 
     Card(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
