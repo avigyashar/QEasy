@@ -22,9 +22,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.firestore.FirebaseFirestore
 private val Navy = Color(0xFF19365F)
 private val Blue = Color(0xFF3478D4)
 private val Background = Color(0xFFF3F6FB)
@@ -34,20 +36,21 @@ private val LightBlue = Color(0xFFE8F0FE)
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
         setContent {
-            var showQueueDetails by remember {
+            var showAdminDashboard by remember {
                 mutableStateOf(false)
             }
 
             MaterialTheme {
-                if (showQueueDetails) {
-                    QEasyQueueDetails(
-                        onBackClick = {
-                            showQueueDetails = false
+                if (showAdminDashboard) {
+                    AdminDashboard()
+                } else {
+                    AdminLoginScreen(
+                        onAdminLogin = {
+                            showAdminDashboard = true
                         }
                     )
-                } else {
-                    QEasyProfilePage()
                 }
             }
         }
@@ -1000,5 +1003,144 @@ fun BottomProfileItem(
             fontWeight = if (selected)
                 FontWeight.Bold else FontWeight.Normal
         )
+    }
+}
+
+@Composable
+fun AdminLoginScreen(
+    onAdminLogin: () -> Unit
+) {
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    val auth = remember { FirebaseAuth.getInstance() }
+    val db = remember { FirebaseFirestore.getInstance() }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFFF3F6FB))
+            .padding(24.dp),
+        verticalArrangement = Arrangement.Center,
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+
+        Text(
+            text = "QEasy",
+            color = Navy,
+            fontSize = 30.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        Text(
+            text = "Admin Login",
+            color = Navy,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.Bold
+        )
+
+        Spacer(modifier = Modifier.height(25.dp))
+
+        OutlinedTextField(
+            value = email,
+            onValueChange = { email = it },
+            label = { Text("Email Address") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true
+        )
+
+        Spacer(modifier = Modifier.height(15.dp))
+
+        OutlinedTextField(
+            value = password,
+            onValueChange = { password = it },
+            label = { Text("Password") },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            visualTransformation = PasswordVisualTransformation()
+        )
+
+        Spacer(modifier = Modifier.height(20.dp))
+
+        Button(
+            onClick = {
+                if (email.isBlank() || password.isBlank()) {
+                    message = "Please enter email and password."
+                } else {
+                    isLoading = true
+                    message = ""
+
+                    auth.signInWithEmailAndPassword(
+                        email.trim(),
+                        password
+                    ).addOnCompleteListener { task ->
+
+                        if (task.isSuccessful) {
+
+                            val uid = auth.currentUser?.uid
+
+                            if (uid != null) {
+                                db.collection("users")
+                                    .document(uid)
+                                    .get()
+                                    .addOnSuccessListener { document ->
+
+                                        isLoading = false
+
+                                        if (document.getString("role") == "admin") {
+                                            onAdminLogin()
+                                        } else {
+                                            auth.signOut()
+                                            message = "This account is not an admin."
+                                        }
+                                    }
+                                    .addOnFailureListener { error ->
+                                        auth.signOut()
+                                        isLoading = false
+                                        message = error.localizedMessage
+                                            ?: "Unable to verify admin account."
+                                    }
+                            } else {
+                                auth.signOut()
+                                isLoading = false
+                                message = "User account not found."
+                            }
+
+                        } else {
+                            isLoading = false
+                            message = task.exception?.localizedMessage
+                                ?: "Login failed."
+                        }
+                    }
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(55.dp),
+            enabled = !isLoading,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = Blue
+            )
+        ) {
+            Text("Sign In")
+        }
+
+        if (isLoading) {
+            Spacer(modifier = Modifier.height(15.dp))
+            CircularProgressIndicator(color = Blue)
+        }
+
+        if (message.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(15.dp))
+            Text(
+                text = message,
+                color = Color.Red,
+                fontSize = 13.sp
+            )
+        }
     }
 }
