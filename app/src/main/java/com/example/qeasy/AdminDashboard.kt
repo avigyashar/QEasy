@@ -28,6 +28,17 @@ data class AdminUser(
     val email: String
 )
 
+data class AdminToken(
+    val id: String,
+    val serviceId: String,
+    val serviceName: String,
+    val date: String,
+    val number: Long,
+    val uid: String,
+    val status: String,
+    val channel: String
+)
+
 @Composable
 fun AdminDashboard() {
 
@@ -51,6 +62,10 @@ fun AdminDashboard() {
         mutableStateOf<List<AdminUser>>(emptyList())
     }
 
+    var tokens by remember {
+        mutableStateOf<List<AdminToken>>(emptyList())
+    }
+
     var servicesLoading by remember {
         mutableStateOf(true)
     }
@@ -59,12 +74,24 @@ fun AdminDashboard() {
         mutableStateOf(true)
     }
 
+    var tokensLoading by remember {
+        mutableStateOf(false)
+    }
+
     var servicesError by remember {
         mutableStateOf("")
     }
 
     var usersError by remember {
         mutableStateOf("")
+    }
+
+    var tokensError by remember {
+        mutableStateOf("")
+    }
+
+    var cancellingTokenKey by remember {
+        mutableStateOf<String?>(null)
     }
 
     // Add Service states
@@ -82,7 +109,7 @@ fun AdminDashboard() {
         mutableStateOf<AdminService?>(null)
     }
 
-    // Form fields
+    // Service form fields
     var serviceName by remember {
         mutableStateOf("")
     }
@@ -103,7 +130,211 @@ fun AdminDashboard() {
         mutableStateOf(false)
     }
 
-    // Firebase real-time listeners
+    // Load token documents from all services and dates.
+    fun fetchTokensForDays(
+        days: List<Triple<String, String, String>>
+    ) {
+
+        if (days.isEmpty()) {
+            tokens = emptyList()
+            tokensLoading = false
+            return
+        }
+
+        val loadedTokens = mutableListOf<AdminToken>()
+
+        var remainingRequests = days.size
+        var requestFailed = false
+
+        days.forEach { dayInfo ->
+
+            val serviceId = dayInfo.first
+            val serviceName = dayInfo.second
+            val date = dayInfo.third
+
+            db.collection("services")
+                .document(serviceId)
+                .collection("days")
+                .document(date)
+                .collection("tokens")
+                .get()
+                .addOnSuccessListener { snapshot ->
+
+                    snapshot.documents.forEach { document ->
+
+                        val tokenNumber =
+                            (document.get("number") as? Number)
+                                ?.toLong() ?: 0L
+
+                        loadedTokens.add(
+                            AdminToken(
+                                id = document.id,
+                                serviceId = serviceId,
+                                serviceName = serviceName,
+                                date = date,
+                                number = tokenNumber,
+                                uid = document.getString("uid")
+                                    ?: "Walk-in",
+                                status = document.getString("status")
+                                    ?: "UNKNOWN",
+                                channel = document.getString("channel")
+                                    ?: "Unknown"
+                            )
+                        )
+                    }
+
+                    remainingRequests--
+
+                    if (remainingRequests == 0 && !requestFailed) {
+
+                        tokens = loadedTokens.sortedWith(
+                            compareBy<AdminToken> { it.date }
+                                .thenBy { it.serviceName }
+                                .thenBy { it.number }
+                        )
+
+                        tokensLoading = false
+                        tokensError = ""
+                    }
+                }
+                .addOnFailureListener { error ->
+
+                    requestFailed = true
+                    tokensLoading = false
+
+                    tokensError = error.localizedMessage
+                        ?: "Unable to load tokens. Check your permissions."
+                }
+        }
+    }
+
+    // Load services, days and their tokens.
+    fun loadTokens() {
+
+        tokensLoading = true
+        tokensError = ""
+
+        db.collection("services")
+            .get()
+            .addOnSuccessListener { serviceSnapshot ->
+
+                val serviceDocuments = serviceSnapshot.documents
+
+                if (serviceDocuments.isEmpty()) {
+                    tokens = emptyList()
+                    tokensLoading = false
+                    return@addOnSuccessListener
+                }
+
+                val availableDays =
+                    mutableListOf<Triple<String, String, String>>()
+
+                var remainingServiceRequests = serviceDocuments.size
+                var dayRequestFailed = false
+
+                serviceDocuments.forEach { serviceDocument ->
+
+                    val currentServiceId = serviceDocument.id
+
+                    val currentServiceName =
+                        serviceDocument.getString("name")
+                            ?: serviceDocument.id
+
+                    serviceDocument.reference
+                        .collection("days")
+                        .get()
+                        .addOnSuccessListener { daySnapshot ->
+
+                            daySnapshot.documents.forEach { dayDocument ->
+
+                                availableDays.add(
+                                    Triple(
+                                        currentServiceId,
+                                        currentServiceName,
+                                        dayDocument.id
+                                    )
+                                )
+                            }
+
+                            remainingServiceRequests--
+
+                            if (
+                                remainingServiceRequests == 0 &&
+                                !dayRequestFailed
+                            ) {
+                                fetchTokensForDays(availableDays)
+                            }
+                        }
+                        .addOnFailureListener { error ->
+
+                            dayRequestFailed = true
+                            tokensLoading = false
+
+                            tokensError = error.localizedMessage
+                                ?: "Unable to load service dates."
+                        }
+                }
+            }
+            .addOnFailureListener { error ->
+
+                tokensLoading = false
+
+                tokensError = error.localizedMessage
+                    ?: "Unable to load services."
+            }
+    }
+
+    // Cancel a waiting token without deleting its document.
+    fun cancelToken(token: AdminToken) {
+
+        val tokenKey =
+            "${token.serviceId}/${token.date}/${token.id}"
+
+        cancellingTokenKey = tokenKey
+        tokensError = ""
+
+        db.collection("services")
+            .document(token.serviceId)
+            .collection("days")
+            .document(token.date)
+            .collection("tokens")
+            .document(token.id)
+            .update("status", "CANCELLED")
+            .addOnSuccessListener {
+
+                tokens = tokens.map { existingToken ->
+
+                    if (
+                        existingToken.id == token.id &&
+                        existingToken.serviceId == token.serviceId &&
+                        existingToken.date == token.date
+                    ) {
+                        existingToken.copy(status = "CANCELLED")
+                    } else {
+                        existingToken
+                    }
+                }
+
+                cancellingTokenKey = null
+            }
+            .addOnFailureListener { error ->
+
+                cancellingTokenKey = null
+
+                tokensError = error.localizedMessage
+                    ?: "Unable to cancel token. Check permissions."
+            }
+    }
+
+    // Reload tokens whenever the Tokens tab is opened.
+    LaunchedEffect(selectedTab) {
+
+        if (selectedTab == 2) {
+            loadTokens()
+        }
+    }
+
+    // Firebase real-time listeners for services and users.
     DisposableEffect(db) {
 
         val servicesListener =
@@ -111,9 +342,11 @@ fun AdminDashboard() {
                 .addSnapshotListener { snapshot, error ->
 
                     if (error != null) {
+
                         servicesError =
                             error.localizedMessage
                                 ?: "Unable to load services"
+
                         servicesLoading = false
 
                     } else {
@@ -142,9 +375,11 @@ fun AdminDashboard() {
                 .addSnapshotListener { snapshot, error ->
 
                     if (error != null) {
+
                         usersError =
                             error.localizedMessage
                                 ?: "Unable to load users"
+
                         usersLoading = false
 
                     } else {
@@ -196,9 +431,7 @@ fun AdminDashboard() {
                     fontWeight = FontWeight.Bold
                 )
 
-                Spacer(
-                    modifier = Modifier.height(12.dp)
-                )
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
                     text = "Admin Dashboard",
@@ -208,13 +441,13 @@ fun AdminDashboard() {
                 )
 
                 Text(
-                    text = "Manage services and users",
+                    text = "Manage services, users and tokens",
                     color = Color.White.copy(alpha = 0.8f),
                     fontSize = 14.sp
                 )
             }
 
-            // Navigation
+            // Navigation tabs
             TabRow(
                 selectedTabIndex = selectedTab,
                 containerColor = Color.White,
@@ -238,6 +471,16 @@ fun AdminDashboard() {
                     },
                     text = {
                         Text("Users")
+                    }
+                )
+
+                Tab(
+                    selected = selectedTab == 2,
+                    onClick = {
+                        selectedTab = 2
+                    },
+                    text = {
+                        Text("Tokens")
                     }
                 )
             }
@@ -264,9 +507,7 @@ fun AdminDashboard() {
                         color = Color.Gray
                     )
 
-                    Spacer(
-                        modifier = Modifier.height(12.dp)
-                    )
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Button(
                         onClick = {
@@ -284,9 +525,8 @@ fun AdminDashboard() {
                     }
 
                     if (operationError.isNotEmpty()) {
-                        Spacer(
-                            modifier = Modifier.height(8.dp)
-                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
 
                         Text(
                             text = operationError,
@@ -295,9 +535,7 @@ fun AdminDashboard() {
                         )
                     }
 
-                    Spacer(
-                        modifier = Modifier.height(12.dp)
-                    )
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     when {
 
@@ -309,9 +547,7 @@ fun AdminDashboard() {
                                     .weight(1f),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(
-                                    color = blue
-                                )
+                                CircularProgressIndicator(color = blue)
                             }
                         }
 
@@ -336,9 +572,7 @@ fun AdminDashboard() {
                                 fontWeight = FontWeight.SemiBold
                             )
 
-                            Spacer(
-                                modifier = Modifier.height(10.dp)
-                            )
+                            Spacer(modifier = Modifier.height(10.dp))
 
                             LazyColumn(
                                 modifier = Modifier.weight(1f),
@@ -372,9 +606,7 @@ fun AdminDashboard() {
                                                 color = navy
                                             )
 
-                                            Spacer(
-                                                modifier = Modifier.height(6.dp)
-                                            )
+                                            Spacer(modifier = Modifier.height(6.dp))
 
                                             Text(
                                                 text = service.address,
@@ -382,27 +614,18 @@ fun AdminDashboard() {
                                                 fontSize = 13.sp
                                             )
 
-                                            Spacer(
-                                                modifier = Modifier.height(8.dp)
-                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
 
                                             Text(
                                                 text = if (service.isOpen)
-                                                    "Open"
-                                                else
-                                                    "Closed",
+                                                    "Open" else "Closed",
                                                 color = if (service.isOpen)
-                                                    Color(0xFF238636)
-                                                else
-                                                    Color.Red,
+                                                    Color(0xFF238636) else Color.Red,
                                                 fontWeight = FontWeight.Bold
                                             )
 
-                                            Spacer(
-                                                modifier = Modifier.height(8.dp)
-                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
 
-                                            // Service actions
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
                                                 horizontalArrangement =
@@ -424,7 +647,6 @@ fun AdminDashboard() {
                                                             )
                                                             .addOnFailureListener {
                                                                     error ->
-
                                                                 operationError =
                                                                     error.localizedMessage
                                                                         ?: "Status update failed."
@@ -433,17 +655,15 @@ fun AdminDashboard() {
                                                 ) {
                                                     Text(
                                                         if (service.isOpen)
-                                                            "Close"
-                                                        else
-                                                            "Open"
+                                                            "Close" else "Open"
                                                     )
                                                 }
 
                                                 TextButton(
                                                     onClick = {
+
                                                         serviceName = service.name
-                                                        serviceAddress =
-                                                            service.address
+                                                        serviceAddress = service.address
                                                         formError = ""
                                                         editingService = service
                                                     }
@@ -472,9 +692,9 @@ fun AdminDashboard() {
                     }
                 }
 
-            } else {
-
                 // USERS TAB
+            } else if (selectedTab == 1) {
+
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -494,9 +714,7 @@ fun AdminDashboard() {
                         color = Color.Gray
                     )
 
-                    Spacer(
-                        modifier = Modifier.height(16.dp)
-                    )
+                    Spacer(modifier = Modifier.height(16.dp))
 
                     when {
 
@@ -508,9 +726,7 @@ fun AdminDashboard() {
                                     .weight(1f),
                                 contentAlignment = Alignment.Center
                             ) {
-                                CircularProgressIndicator(
-                                    color = blue
-                                )
+                                CircularProgressIndicator(color = blue)
                             }
                         }
 
@@ -535,9 +751,7 @@ fun AdminDashboard() {
                                 fontWeight = FontWeight.SemiBold
                             )
 
-                            Spacer(
-                                modifier = Modifier.height(12.dp)
-                            )
+                            Spacer(modifier = Modifier.height(12.dp))
 
                             LazyColumn(
                                 modifier = Modifier.weight(1f),
@@ -571,15 +785,275 @@ fun AdminDashboard() {
                                                 color = navy
                                             )
 
-                                            Spacer(
-                                                modifier = Modifier.height(8.dp)
-                                            )
+                                            Spacer(modifier = Modifier.height(8.dp))
 
                                             Text(
                                                 text = user.email,
                                                 fontSize = 14.sp,
                                                 color = Color.Gray
                                             )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // TOKENS TAB
+            } else {
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(16.dp)
+                ) {
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+
+                        Text(
+                            text = "Token Management",
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = navy
+                        )
+
+                        TextButton(
+                            onClick = {
+                                loadTokens()
+                            },
+                            enabled = !tokensLoading
+                        ) {
+                            Text("Refresh")
+                        }
+                    }
+
+                    Text(
+                        text = "Manage customer queue tokens",
+                        fontSize = 13.sp,
+                        color = Color.Gray
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (tokensError.isNotEmpty()) {
+
+                        Text(
+                            text = tokensError,
+                            color = Color.Red,
+                            fontSize = 13.sp
+                        )
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
+
+                    when {
+
+                        tokensLoading -> {
+
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
+                                contentAlignment = Alignment.Center
+                            ) {
+
+                                Column(
+                                    horizontalAlignment =
+                                        Alignment.CenterHorizontally
+                                ) {
+
+                                    CircularProgressIndicator(color = blue)
+
+                                    Spacer(modifier = Modifier.height(12.dp))
+
+                                    Text("Loading tokens...")
+                                }
+                            }
+                        }
+
+                        tokens.isEmpty() && tokensError.isEmpty() -> {
+
+                            Text(
+                                text = "No tokens found.",
+                                color = Color.Gray
+                            )
+                        }
+
+                        tokens.isEmpty() -> {
+
+                            Text(
+                                text = "Token data could not be loaded.",
+                                color = Color.Gray
+                            )
+                        }
+
+                        else -> {
+
+                            Text(
+                                text = "${tokens.size} tokens found",
+                                color = navy,
+                                fontWeight = FontWeight.SemiBold
+                            )
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            LazyColumn(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement =
+                                    Arrangement.spacedBy(12.dp)
+                            ) {
+
+                                items(
+                                    items = tokens,
+                                    key = {
+                                        "${it.serviceId}_${it.date}_${it.id}"
+                                    }
+                                ) { token ->
+
+                                    val tokenKey =
+                                        "${token.serviceId}/${token.date}/${token.id}"
+
+                                    val isCancelling =
+                                        cancellingTokenKey == tokenKey
+
+                                    val isWaiting =
+                                        token.status.equals(
+                                            "WAITING",
+                                            ignoreCase = true
+                                        )
+
+                                    Card(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = CardDefaults.cardColors(
+                                            containerColor = Color.White
+                                        ),
+                                        elevation =
+                                            CardDefaults.cardElevation(2.dp)
+                                    ) {
+
+                                        Column(
+                                            modifier = Modifier.padding(16.dp)
+                                        ) {
+
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement =
+                                                    Arrangement.SpaceBetween,
+                                                verticalAlignment =
+                                                    Alignment.CenterVertically
+                                            ) {
+
+                                                Text(
+                                                    text = "Token #${token.number}",
+                                                    fontSize = 18.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = navy
+                                                )
+
+                                                Surface(
+                                                    shape = RoundedCornerShape(20.dp),
+                                                    color = when {
+                                                        isWaiting ->
+                                                            Color(0xFFE4F5EA)
+
+                                                        token.status.equals(
+                                                            "CANCELLED",
+                                                            true
+                                                        ) ->
+                                                            Color(0xFFFFE5E5)
+
+                                                        else ->
+                                                            Color(0xFFE8F0FE)
+                                                    }
+                                                ) {
+
+                                                    Text(
+                                                        text = token.status,
+                                                        modifier = Modifier.padding(
+                                                            horizontal = 12.dp,
+                                                            vertical = 6.dp
+                                                        ),
+                                                        fontSize = 12.sp,
+                                                        fontWeight = FontWeight.Bold,
+                                                        color = when {
+                                                            isWaiting ->
+                                                                Color(0xFF16804A)
+
+                                                            token.status.equals(
+                                                                "CANCELLED",
+                                                                true
+                                                            ) ->
+                                                                Color.Red
+
+                                                            else -> blue
+                                                        }
+                                                    )
+                                                }
+                                            }
+
+                                            Spacer(modifier = Modifier.height(12.dp))
+
+                                            Text(
+                                                text = "Service: ${token.serviceName}",
+                                                color = navy,
+                                                fontSize = 14.sp
+                                            )
+
+                                            Spacer(modifier = Modifier.height(5.dp))
+
+                                            Text(
+                                                text = "Date: ${token.date}",
+                                                color = Color.Gray,
+                                                fontSize = 13.sp
+                                            )
+
+                                            Spacer(modifier = Modifier.height(5.dp))
+
+                                            Text(
+                                                text = "Customer UID: ${token.uid}",
+                                                color = Color.Gray,
+                                                fontSize = 12.sp
+                                            )
+
+                                            Spacer(modifier = Modifier.height(5.dp))
+
+                                            Text(
+                                                text = "Channel: ${token.channel}",
+                                                color = Color.Gray,
+                                                fontSize = 13.sp
+                                            )
+
+                                            if (isWaiting) {
+
+                                                Spacer(
+                                                    modifier = Modifier.height(10.dp)
+                                                )
+
+                                                Button(
+                                                    onClick = {
+                                                        cancelToken(token)
+                                                    },
+                                                    enabled = !isCancelling,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    colors = ButtonDefaults.buttonColors(
+                                                        containerColor = Color(0xFFD13B45)
+                                                    )
+                                                ) {
+
+                                                    Text(
+                                                        if (isCancelling)
+                                                            "Cancelling..."
+                                                        else
+                                                            "Cancel Token"
+                                                    )
+                                                }
+                                            }
                                         }
                                     }
                                 }
@@ -594,7 +1068,6 @@ fun AdminDashboard() {
         if (showAddDialog) {
 
             AlertDialog(
-
                 onDismissRequest = {
                     if (!isSaving) {
                         showAddDialog = false
@@ -623,9 +1096,7 @@ fun AdminDashboard() {
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Spacer(
-                            modifier = Modifier.height(10.dp)
-                        )
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         OutlinedTextField(
                             value = serviceAddress,
@@ -642,6 +1113,7 @@ fun AdminDashboard() {
                         )
 
                         if (formError.isNotEmpty()) {
+
                             Text(
                                 text = formError,
                                 color = Color.Red
@@ -656,11 +1128,12 @@ fun AdminDashboard() {
                         enabled = !isSaving,
                         onClick = {
 
-                            if (serviceName.isBlank() ||
+                            if (
+                                serviceName.isBlank() ||
                                 serviceAddress.isBlank()
                             ) {
-                                formError =
-                                    "Please fill in both fields."
+
+                                formError = "Please fill in both fields."
 
                             } else {
 
@@ -686,9 +1159,8 @@ fun AdminDashboard() {
 
                                         isSaving = false
 
-                                        formError =
-                                            error.localizedMessage
-                                                ?: "Unable to add service."
+                                        formError = error.localizedMessage
+                                            ?: "Unable to add service."
                                     }
                             }
                         }
@@ -718,7 +1190,6 @@ fun AdminDashboard() {
         if (currentEditingService != null) {
 
             AlertDialog(
-
                 onDismissRequest = {
                     if (!isSaving) {
                         editingService = null
@@ -747,9 +1218,7 @@ fun AdminDashboard() {
                             modifier = Modifier.fillMaxWidth()
                         )
 
-                        Spacer(
-                            modifier = Modifier.height(10.dp)
-                        )
+                        Spacer(modifier = Modifier.height(10.dp))
 
                         OutlinedTextField(
                             value = serviceAddress,
@@ -766,6 +1235,7 @@ fun AdminDashboard() {
                         )
 
                         if (formError.isNotEmpty()) {
+
                             Text(
                                 text = formError,
                                 color = Color.Red
@@ -780,11 +1250,12 @@ fun AdminDashboard() {
                         enabled = !isSaving,
                         onClick = {
 
-                            if (serviceName.isBlank() ||
+                            if (
+                                serviceName.isBlank() ||
                                 serviceAddress.isBlank()
                             ) {
-                                formError =
-                                    "Please fill in both fields."
+
+                                formError = "Please fill in both fields."
 
                             } else {
 
@@ -810,9 +1281,8 @@ fun AdminDashboard() {
 
                                         isSaving = false
 
-                                        formError =
-                                            error.localizedMessage
-                                                ?: "Unable to update service."
+                                        formError = error.localizedMessage
+                                            ?: "Unable to update service."
                                     }
                             }
                         }
@@ -836,13 +1306,12 @@ fun AdminDashboard() {
             )
         }
 
-        // DELETE CONFIRMATION DIALOG
+        // DELETE SERVICE CONFIRMATION
         val currentDeletingService = deletingService
 
         if (currentDeletingService != null) {
 
             AlertDialog(
-
                 onDismissRequest = {
                     if (!isSaving) {
                         deletingService = null
@@ -881,9 +1350,8 @@ fun AdminDashboard() {
 
                                     isSaving = false
 
-                                    operationError =
-                                        error.localizedMessage
-                                            ?: "Unable to delete service."
+                                    operationError = error.localizedMessage
+                                        ?: "Unable to delete service."
 
                                     deletingService = null
                                 }
