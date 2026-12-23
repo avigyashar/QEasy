@@ -23,6 +23,8 @@ class LiveQueueViewModel : ViewModel() {
         private set
     var isLoading by mutableStateOf(false)
         private set
+    var isCancelling by mutableStateOf(false)
+        private set
     // True when the last refresh failed. The old numbers stay on screen, marked as possibly out of date.
     var offline by mutableStateOf(false)
         private set
@@ -89,6 +91,11 @@ class LiveQueueViewModel : ViewModel() {
 
     fun cancel() {
         val t = token ?: return
+        if (isCancelling) return
+
+        isCancelling = true
+        error = null
+
         viewModelScope.launch {
             try {
                 QueueApi.cancel(t.queueId, t.tokenId)
@@ -96,6 +103,8 @@ class LiveQueueViewModel : ViewModel() {
                 summary = QueueApi.summary(DEMO_QUEUE_ID)
             } catch (e: Exception) {
                 error = "Could not cancel: ${e.message}"
+            } finally {
+                isCancelling = false
             }
         }
     }

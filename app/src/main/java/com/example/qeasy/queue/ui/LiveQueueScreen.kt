@@ -74,7 +74,16 @@ fun LiveQueueBody(vm: LiveQueueViewModel, onBack: () -> Unit) {
         }
 
         val token = vm.token
-        if (token == null) JoinView(vm) else TokenView(token, onCancel = vm::cancel, onDone = vm::leave)
+        if (token == null) {
+            JoinView(vm)
+        } else {
+            TokenView(
+                token,
+                isCancelling = vm.isCancelling,
+                onCancel = vm::cancel,
+                onDone = vm::leave
+            )
+        }
 
         vm.error?.let {
             Spacer(Modifier.height(12.dp))
@@ -107,7 +116,12 @@ private fun JoinView(vm: LiveQueueViewModel) {
 }
 
 @Composable
-private fun TokenView(t: TokenStatus, onCancel: () -> Unit, onDone: () -> Unit) {
+private fun TokenView(
+    t: TokenStatus,
+    isCancelling: Boolean,
+    onCancel: () -> Unit,
+    onDone: () -> Unit
+) {
     Card {
         Text(t.queueName, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, color = Ink)
         Spacer(Modifier.height(16.dp))
@@ -135,9 +149,12 @@ private fun TokenView(t: TokenStatus, onCancel: () -> Unit, onDone: () -> Unit) 
     if (t.status == "waiting") {
         OutlinedButton(
             onClick = onCancel,
+            enabled = !isCancelling,
             modifier = Modifier.fillMaxWidth().height(52.dp),
             shape = RoundedCornerShape(14.dp),
-        ) { Text("Cancel token") }
+        ) {
+            Text(if (isCancelling) "Cancelling..." else "Cancel token")
+        }
     } else if (t.status == "done" || t.status == "cancelled") {
         Button(
             onClick = onDone,
