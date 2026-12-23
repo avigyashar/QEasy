@@ -15,7 +15,14 @@ interface QueueRepository {
     fun servingCount(queueId: String): Int
     // Finishes whoever is being served and serves the lowest waiting number. Null if nobody is waiting.
     fun callNext(queueId: String, now: Long): TokenInfo?
-    fun cancel(queueId: String, tokenId: String)
+
+    fun cancel(queueId: String, tokenId: String, userId: String): CancelResult
+}
+
+enum class CancelResult {
+    CANCELLED,
+    NOT_FOUND,
+    NOT_CANCELLABLE
 }
 
 class QueueService(
@@ -68,9 +75,7 @@ class QueueService(
         return summary(queueId)
     }
 
-    fun cancel(queueId: String, tokenId: String, userId: String): Boolean {
-        val t = repo.getToken(queueId, tokenId)?.takeIf { it.userId == userId } ?: return false
-        if (t.status == TokenStatus.WAITING) repo.cancel(queueId, tokenId)
-        return true
+    fun cancel(queueId: String, tokenId: String, userId: String): CancelResult {
+        return repo.cancel(queueId, tokenId, userId)
     }
 }

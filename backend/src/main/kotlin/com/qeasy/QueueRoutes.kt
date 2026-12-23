@@ -38,11 +38,24 @@ fun Route.queueRoutes(queues: QueueService, users: UserRepository, verifier: Tok
             if (s == null) call.respond(HttpStatusCode.NotFound) else call.respond(s)
         }
         post("tokens/{tokenId}/cancel") {
-            val who = call.verified(verifier) ?: return@post call.respond(HttpStatusCode.Unauthorized)
-            val ok = withContext(Dispatchers.IO) {
-                queues.cancel(call.parameters["queueId"]!!, call.parameters["tokenId"]!!, who.uid)
+            val who = call.verified(verifier)
+                ?: return@post call.respond(HttpStatusCode.Unauthorized)
+
+            val result = withContext(Dispatchers.IO) {
+                queues.cancel(
+                    call.parameters["queueId"]!!,
+                    call.parameters["tokenId"]!!,
+                    who.uid
+                )
             }
-            call.respond(if (ok) HttpStatusCode.NoContent else HttpStatusCode.NotFound)
+
+            val status = when (result) {
+                CancelResult.CANCELLED -> HttpStatusCode.NoContent
+                CancelResult.NOT_FOUND -> HttpStatusCode.NotFound
+                CancelResult.NOT_CANCELLABLE -> HttpStatusCode.Conflict
+            }
+
+            call.respond(status)
         }
         // Staff only: call the next person.
         post("next") {

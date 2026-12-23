@@ -45,16 +45,32 @@ class FirestoreQueueRepository(private val db: Firestore) : QueueRepository {
             check(q.exists()) { "Queue not found" }
             // One active token per person per queue.
             val mine = tx.get(tokens(queueId).whereEqualTo("userId", userId)).get().documents
-                .firstOrNull { it.getString("status") in listOf(TokenStatus.WAITING, TokenStatus.SERVING) }
+                .firstOrNull {
+                    it.getString("status") in listOf(
+                        TokenStatus.WAITING,
+                        TokenStatus.SERVING
+                    )
+                }
             if (mine != null) {
-                return@runTransaction TokenInfo(mine.id, queueId, userId, mine.getLong("number")!!, mine.getString("status")!!)
+                return@runTransaction TokenInfo(
+                    mine.id,
+                    queueId,
+                    userId,
+                    mine.getLong("number")!!,
+                    mine.getString("status")!!
+                )
             }
             val number = (q.getLong("nextNumber") ?: 0L) + 1
             val ref = tokens(queueId).document()
             tx.update(qRef, "nextNumber", number)
             tx.create(
                 ref,
-                mapOf("userId" to userId, "number" to number, "status" to TokenStatus.WAITING, "joinedAt" to now),
+                mapOf(
+                    "userId" to userId,
+                    "number" to number,
+                    "status" to TokenStatus.WAITING,
+                    "joinedAt" to now
+                ),
             )
             TokenInfo(ref.id, queueId, userId, number, TokenStatus.WAITING)
         }.get()
@@ -62,7 +78,13 @@ class FirestoreQueueRepository(private val db: Firestore) : QueueRepository {
     override fun getToken(queueId: String, tokenId: String): TokenInfo? {
         val s = tokens(queueId).document(tokenId).get().get()
         if (!s.exists()) return null
-        return TokenInfo(s.id, queueId, s.getString("userId") ?: "", s.getLong("number") ?: 0L, s.getString("status") ?: TokenStatus.WAITING)
+        return TokenInfo(
+            s.id,
+            queueId,
+            s.getString("userId") ?: "",
+            s.getLong("number") ?: 0L,
+            s.getString("status") ?: TokenStatus.WAITING
+        )
     }
 
     override fun waitingNumbers(queueId: String): List<Long> =
@@ -78,8 +100,10 @@ class FirestoreQueueRepository(private val db: Firestore) : QueueRepository {
             val q = tx.get(qRef).get()
             check(q.exists()) { "Queue not found" }
             var avg = q.getDouble("avgServiceMinutes") ?: WaitTime.DEFAULT_MINUTES
-            val serving = tx.get(tokens(queueId).whereEqualTo("status", TokenStatus.SERVING)).get().documents
-            val waiting = tx.get(tokens(queueId).whereEqualTo("status", TokenStatus.WAITING)).get().documents
+            val serving =
+                tx.get(tokens(queueId).whereEqualTo("status", TokenStatus.SERVING)).get().documents
+            val waiting =
+                tx.get(tokens(queueId).whereEqualTo("status", TokenStatus.WAITING)).get().documents
             val next = waiting.minByOrNull { it.getLong("number") ?: Long.MAX_VALUE }
             // Reads are done; now the writes. Finish whoever was being served and learn from how long it took.
             for (s in serving) {
@@ -97,7 +121,28 @@ class FirestoreQueueRepository(private val db: Firestore) : QueueRepository {
             TokenInfo(next.id, queueId, next.getString("userId") ?: "", number, TokenStatus.SERVING)
         }.get()
 
-    override fun cancel(queueId: String, tokenId: String) {
-        tokens(queueId).document(tokenId).update("status", TokenStatus.CANCELLED).get()
-    }
+    override fun cancel(
+        queueId: String,
+        tokenId: String,
+        userId: String
+    ): CancelResult = db.runTransaction { tx ->
+        val tokenRef = tokens(queueId).document(tokenId)
+        val token = tx.get(tokenRef).get()
+
+        if (!token.exists()) {
+            return@runTransaction CancelResult.NOT_FOUND
+        }
+
+        if (token.getString("userId") != userId) {
+            return@runTransaction CancelResult.NOT_FOUND
+        }
+
+        if (token.getString("status") != TokenStatus.WAITING) {
+            return@runTransaction CancelResult.NOT_CANCELLABLE
+        }
+
+        tx.update(tokenRef, "status", TokenStatus.CANCELLED)
+        CancelResult.CANCELLED
+    }.get()
+
 }
