@@ -36,7 +36,6 @@ import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -212,9 +211,13 @@ fun MapViewScreen(
     val filteredLocations = remember(selectedCategory, searchQuery) {
         sampleMapLocations.filter { loc ->
             val matchesCat = selectedCategory == "All" || loc.category == selectedCategory
-            val matchesSearch = searchQuery.isEmpty() ||
-                    loc.name.contains(searchQuery, ignoreCase = true) ||
-                    loc.service.contains(searchQuery, ignoreCase = true)
+            val query = searchQuery.trim()
+            val matchesSearch = query.isEmpty() ||
+                    loc.name.contains(query, ignoreCase = true) ||
+                    loc.service.contains(query, ignoreCase = true) ||
+                    loc.address.contains(query, ignoreCase = true) ||
+                    loc.queueNumber.contains(query, ignoreCase = true) ||
+                    loc.category.contains(query, ignoreCase = true)
             matchesCat && matchesSearch
         }
     }
@@ -297,6 +300,20 @@ fun MapViewScreen(
                             },
                             modifier = Modifier.weight(1f)
                         )
+
+                        if (searchQuery.isNotEmpty()) {
+                            IconButton(
+                                onClick = { searchQuery = "" },
+                                modifier = Modifier.size(28.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = "Clear Search",
+                                    tint = TextGray,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -382,30 +399,48 @@ fun MapViewScreen(
                     .padding(bottom = 16.dp)
             ) {
                 Text(
-                    text = "${filteredLocations.size} queue locations nearby",
+                    text = if (filteredLocations.isEmpty()) "0 queue locations found" else "${filteredLocations.size} queue locations nearby",
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Bold,
                     color = DarkBlue,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
 
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 16.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(items = filteredLocations, key = { it.id }) { loc ->
-                        MapLocationCard(
-                            location = loc,
-                            isSelected = selectedLocation?.id == loc.id,
-                            onClick = { selectedLocation = loc },
-                            onOpenDetails = {
-                                selectedLocation = loc
-                                showDetailDialog = true
-                            },
-                            onJoinQueue = {
-                                onJoinQueue(loc)
-                            }
+                if (filteredLocations.isEmpty()) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = Color.White,
+                        border = BorderStroke(1.dp, BorderColor)
+                    ) {
+                        Text(
+                            text = "No matching service locations found for \"$searchQuery\"",
+                            fontSize = 13.sp,
+                            color = TextGray,
+                            modifier = Modifier.padding(16.dp)
                         )
+                    }
+                } else {
+                    LazyRow(
+                        contentPadding = PaddingValues(horizontal = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(items = filteredLocations, key = { it.id }) { loc ->
+                            MapLocationCard(
+                                location = loc,
+                                isSelected = selectedLocation?.id == loc.id,
+                                onClick = { selectedLocation = loc },
+                                onOpenDetails = {
+                                    selectedLocation = loc
+                                    showDetailDialog = true
+                                },
+                                onJoinQueue = {
+                                    onJoinQueue(loc)
+                                }
+                            )
+                        }
                     }
                 }
             }
