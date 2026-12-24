@@ -67,6 +67,7 @@ fun main() {
     FirebaseApp.initializeApp(
         FirebaseOptions.builder()
             .setCredentials(GoogleCredentials.getApplicationDefault())
+            .setProjectId("qeasy-ad46e")
             .build()
     )
     val verifier = TokenVerifier { idToken ->
