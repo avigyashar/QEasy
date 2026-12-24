@@ -13,6 +13,28 @@ object AuthApi {
     // On a real device, replace this with your computer's local Wi-Fi IP address (e.g. http://192.168.x.x:8080).
     private const val BASE_URL = "http://10.0.2.2:8080"
 
+
+    suspend fun registerDeviceToken(idToken: String, deviceToken: String) =
+        withContext(Dispatchers.IO) {
+            val connection = URL("$BASE_URL/notifications/device-token")
+                .openConnection() as HttpURLConnection
+            try {
+                connection.requestMethod = "POST"
+                connection.connectTimeout = 10_000
+                connection.readTimeout = 10_000
+                connection.doOutput = true
+                connection.setRequestProperty("Authorization", "Bearer $idToken")
+                connection.setRequestProperty("Content-Type", "application/json")
+                connection.outputStream.bufferedWriter().use { writer ->
+                    writer.write(JSONObject().put("token", deviceToken).toString())
+                }
+                val status = connection.responseCode
+                if (status != 204) error("Device-token registration returned $status")
+            } finally {
+                connection.disconnect()
+            }
+        }
+
     suspend fun login(idToken: String): AppUser = withContext(Dispatchers.IO) {
         val connection = URL("$BASE_URL/auth/login").openConnection() as HttpURLConnection
         try {

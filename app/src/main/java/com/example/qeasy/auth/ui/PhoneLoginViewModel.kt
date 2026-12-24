@@ -14,6 +14,7 @@ import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
 import com.google.firebase.auth.PhoneAuthCredential
 import com.google.firebase.auth.PhoneAuthOptions
 import com.google.firebase.auth.PhoneAuthProvider
+import com.google.firebase.messaging.FirebaseMessaging
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
@@ -124,6 +125,27 @@ class PhoneLoginViewModel : ViewModel() {
         }
     }
 
+
+    private fun registerFcmToken(idToken: String) {
+        FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
+            if (!task.isSuccessful) {
+                android.util.Log.w("QEasyFCM", "Could not retrieve FCM token", task.exception)
+                return@addOnCompleteListener
+            }
+
+            val fcmToken = task.result ?: return@addOnCompleteListener
+
+            viewModelScope.launch {
+                try {
+                    AuthApi.registerDeviceToken(idToken, fcmToken)
+                    android.util.Log.d("QEasyFCM", "Device token registered")
+                } catch (e: Exception) {
+                    android.util.Log.e("QEasyFCM", "Device-token registration failed", e)
+                }
+            }
+        }
+    }
+
     private fun loginToBackend() {
         val user = auth.currentUser ?: return
         isLoading = true
@@ -138,8 +160,10 @@ class PhoneLoginViewModel : ViewModel() {
             viewModelScope.launch {
                 try {
                     AuthApi.login(token)
+                    registerFcmToken(token)
                     loggedIn = true
                 } catch (e: Exception) {
+                    android.util.Log.e("QEasyAuth", "Backend login failed", e)
                     error = "Could not reach the server: ${e.message}"
                 }
                 isLoading = false

@@ -6,8 +6,14 @@ import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.example.qeasy.R
+import android.util.Log
+import com.example.qeasy.auth.data.AuthApi
+import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 
 class QueueMessagingService : FirebaseMessagingService() {
 
@@ -18,6 +24,29 @@ class QueueMessagingService : FirebaseMessagingService() {
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+    }
+
+    override fun onNewToken(token: String) {
+        super.onNewToken(token)
+
+        val user = FirebaseAuth.getInstance().currentUser ?: return
+
+        user.getIdToken(false).addOnCompleteListener { task ->
+            val idToken = if (task.isSuccessful) task.result?.token else null
+            if (idToken.isNullOrBlank()) {
+                Log.w("QEasyFCM", "Could not get auth token for FCM refresh")
+                return@addOnCompleteListener
+            }
+
+            CoroutineScope(Dispatchers.IO).launch {
+                try {
+                    AuthApi.registerDeviceToken(idToken, token)
+                    Log.d("QEasyFCM", "Refreshed device token registered")
+                } catch (e: Exception) {
+                    Log.e("QEasyFCM", "Refreshed device-token registration failed", e)
+                }
+            }
+        }
     }
 
     override fun onMessageReceived(message: RemoteMessage) {
