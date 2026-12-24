@@ -9,9 +9,9 @@ import java.net.URL
 data class AppUser(val id: String, val name: String?, val mobile: String, val role: String)
 
 object AuthApi {
-    // 10.0.2.2 means "my computer" from the Android emulator.
-    // On a real phone, use your computer's Wi-Fi IP address. Use https:// when deployed.
-    private const val BASE_URL = "http://127.0.0.1:8080"
+    // 10.0.2.2 refers to the host computer localhost when running in the Android emulator.
+    // On a real device, replace this with your computer's local Wi-Fi IP address (e.g. http://192.168.x.x:8080).
+    private const val BASE_URL = "http://10.0.2.2:8080"
 
     suspend fun login(idToken: String): AppUser = withContext(Dispatchers.IO) {
         val connection = URL("$BASE_URL/auth/login").openConnection() as HttpURLConnection

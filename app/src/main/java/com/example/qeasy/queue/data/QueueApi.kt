@@ -33,8 +33,8 @@ data class TokenStatus(
 class QueueApiException(message: String, val code: Int = 0) : Exception(message)
 
 object QueueApi {
-    // Same address as AuthApi. Emulator: 10.0.2.2, or 127.0.0.1 with `adb reverse tcp:8080 tcp:8080`.
-    private const val BASE_URL = "http://127.0.0.1:8080"
+    // Same address as AuthApi: 10.0.2.2 for the Android emulator.
+    private const val BASE_URL = "http://10.0.2.2:8080"
 
     suspend fun summary(queueId: String): QueueSummary = call("GET", "/queues/$queueId") { j ->
         QueueSummary(

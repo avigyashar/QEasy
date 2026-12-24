@@ -10,8 +10,8 @@ class ApiException(message: String) : Exception(message)
 
 // Calls the three "forgot password" endpoints on the backend.
 object PasswordResetApi {
-    // Same address as AuthApi: 10.0.2.2 is "my computer" from the emulator.
-    private const val BASE_URL = "http://127.0.0.1:8080"
+    // 10.0.2.2 refers to the host computer localhost when running in the Android emulator.
+    private const val BASE_URL = "http://10.0.2.2:8080"
 
     suspend fun requestCode(email: String) {
         post("/auth/forgot-password", JSONObject().put("email", email))
