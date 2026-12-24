@@ -83,7 +83,8 @@ fun main() {
     val users = FirestoreUserRepository(db)
     val mailer = createEmailSender()
     val resets = PasswordResetService(FirestorePasswordResetRepository(db), mailer)
-    val queueRepo = FirestoreQueueRepository(db)
+    val notificationSender = FirebaseQueueNotificationSender(db)
+    val queueRepo = FirestoreQueueRepository(db, notificationSender)
     // One demo queue so the app has something to join (matches the City Clinic in the prototype).
     queueRepo.ensureQueue(QueueInfo("city-clinic", "City Clinic", WaitTime.DEFAULT_MINUTES, 1, 0))
     val queues = QueueService(queueRepo)

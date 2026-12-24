@@ -5,7 +5,30 @@ import com.google.cloud.firestore.Transaction
 
 // queues/{queueId}                     name, avgServiceMinutes, counters, nextNumber, nowServing
 // queues/{queueId}/tokens/{tokenId}    userId, number, status, joinedAt, servedAt, finishedAt
-class FirestoreQueueRepository(private val db: Firestore) : QueueRepository {
+internal fun countPeopleAheadAfterCallingNext(
+    waitingNumbers: List<Long>,
+    nextNumber: Long,
+    candidateNumber: Long
+): Int = waitingNumbers.count {
+    it != nextNumber && it < candidateNumber
+}
+
+internal fun shouldSendThreeTurnNotice(
+    peopleAhead: Int,
+    alreadySent: Boolean,
+    uid: String?
+): Boolean = peopleAhead == 3 && !alreadySent && !uid.isNullOrBlank()
+
+private data class PendingQueueNotice(
+    val uid: String,
+    val queueId: String,
+    val tokenNumber: Long
+)
+
+class FirestoreQueueRepository(
+    private val db: Firestore,
+    private val notificationSender: QueueNotificationSender? = null
+) : QueueRepository {
     private val queues = db.collection("queues")
 
     private fun tokens(queueId: String) = queues.document(queueId).collection("tokens")
@@ -94,32 +117,90 @@ class FirestoreQueueRepository(private val db: Firestore) : QueueRepository {
     override fun servingCount(queueId: String): Int =
         tokens(queueId).whereEqualTo("status", TokenStatus.SERVING).get().get().size()
 
-    override fun callNext(queueId: String, now: Long): TokenInfo? =
-        db.runTransaction { tx: Transaction ->
+    override fun callNext(queueId: String, now: Long): TokenInfo? {
+        val result = db.runTransaction { tx: Transaction ->
             val qRef = queues.document(queueId)
             val q = tx.get(qRef).get()
             check(q.exists()) { "Queue not found" }
+
             var avg = q.getDouble("avgServiceMinutes") ?: WaitTime.DEFAULT_MINUTES
             val serving =
                 tx.get(tokens(queueId).whereEqualTo("status", TokenStatus.SERVING)).get().documents
             val waiting =
                 tx.get(tokens(queueId).whereEqualTo("status", TokenStatus.WAITING)).get().documents
-            val next = waiting.minByOrNull { it.getLong("number") ?: Long.MAX_VALUE }
-            // Reads are done; now the writes. Finish whoever was being served and learn from how long it took.
+
+            val next = waiting.minByOrNull {
+                it.getLong("number") ?: Long.MAX_VALUE
+            }
+
+            // All transaction reads happen before any writes.
             for (s in serving) {
                 val started = s.getLong("servedAt")
-                if (started != null) avg = WaitTime.updatedAverage(avg, (now - started) / 60_000.0)
+                if (started != null) {
+                    avg = WaitTime.updatedAverage(avg, (now - started) / 60_000.0)
+                }
                 tx.update(s.reference, mapOf("status" to TokenStatus.DONE, "finishedAt" to now))
             }
+
             if (next == null) {
                 tx.update(qRef, mapOf("avgServiceMinutes" to avg, "nowServing" to 0L))
-                return@runTransaction null
+                return@runTransaction null to emptyList<PendingQueueNotice>()
             }
+
             tx.update(next.reference, mapOf("status" to TokenStatus.SERVING, "servedAt" to now))
             val number = next.getLong("number")!!
             tx.update(qRef, mapOf("avgServiceMinutes" to avg, "nowServing" to number))
-            TokenInfo(next.id, queueId, next.getString("userId") ?: "", number, TokenStatus.SERVING)
+
+            val notices = waiting.mapNotNull { candidate ->
+                if (candidate.id == next.id) return@mapNotNull null
+
+                val candidateNumber = candidate.getLong("number") ?: return@mapNotNull null
+                val peopleAhead = countPeopleAheadAfterCallingNext(
+                    waiting.mapNotNull { it.getLong("number") },
+                    number,
+                    candidateNumber
+                )
+
+                val uid = candidate.getString("userId")
+                if (
+                    shouldSendThreeTurnNotice(
+                        peopleAhead,
+                        candidate.getBoolean("threeTurnNoticeSent") == true,
+                        uid
+                    )
+                ) {
+                    // Claim once inside the transaction to prevent duplicate notifications.
+                    tx.update(candidate.reference, "threeTurnNoticeSent", true)
+                    PendingQueueNotice(uid!!, queueId, candidateNumber)
+                } else {
+                    null
+                }
+            }
+
+            TokenInfo(
+                next.id,
+                queueId,
+                next.getString("userId") ?: "",
+                number,
+                TokenStatus.SERVING
+            ) to notices
         }.get()
+
+        // Send only after Firestore has successfully committed the transaction.
+        result.second.forEach { notice ->
+            try {
+                notificationSender?.sendThreeTurnsRemaining(
+                    notice.uid,
+                    notice.queueId,
+                    notice.tokenNumber
+                )
+            } catch (e: Exception) {
+                println("Queue notification failed: ${e.message}")
+            }
+        }
+
+        return result.first
+    }
 
     override fun cancel(
         queueId: String,
