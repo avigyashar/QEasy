@@ -19,9 +19,27 @@ internal fun shouldSendThreeTurnNotice(
     uid: String?
 ): Boolean = peopleAhead == 3 && !alreadySent && !uid.isNullOrBlank()
 
+internal fun shouldAttemptThreeTurnNotice(
+    peopleAhead: Int,
+    status: String?,
+    alreadySent: Boolean,
+    claimedAt: Long,
+    now: Long,
+    uid: String?
+): Boolean {
+    if (uid.isNullOrBlank() || alreadySent || status == "SENT") return false
+
+    return when (status) {
+        "SENDING" -> now - claimedAt >= 60_000L
+        "PENDING" -> true
+        else -> peopleAhead == 3
+    }
+}
+
 private data class PendingQueueNotice(
     val uid: String,
     val queueId: String,
+    val tokenId: String,
     val tokenNumber: Long
 )
 
@@ -162,16 +180,38 @@ class FirestoreQueueRepository(
                 )
 
                 val uid = candidate.getString("userId")
-                if (
-                    shouldSendThreeTurnNotice(
-                        peopleAhead,
-                        candidate.getBoolean("threeTurnNoticeSent") == true,
-                        uid
+                val noticeStatus = candidate.getString("threeTurnNoticeStatus")
+                val alreadySent =
+                    noticeStatus == "SENT" ||
+                    candidate.getBoolean("threeTurnNoticeSent") == true
+
+                val claimedAt =
+                    candidate.getLong("threeTurnNoticeClaimedAt") ?: 0L
+                val needsNotice = shouldAttemptThreeTurnNotice(
+                    peopleAhead = peopleAhead,
+                    status = noticeStatus,
+                    alreadySent = alreadySent,
+                    claimedAt = claimedAt,
+                    now = now,
+                    uid = uid
+                )
+
+                if (needsNotice) {
+                    // Claim atomically; stale claims can be recovered after 60 seconds.
+                    tx.update(
+                        candidate.reference,
+                        mapOf(
+                            "threeTurnNoticeStatus" to "SENDING",
+                            "threeTurnNoticeClaimedAt" to now
+                        )
                     )
-                ) {
-                    // Claim once inside the transaction to prevent duplicate notifications.
-                    tx.update(candidate.reference, "threeTurnNoticeSent", true)
-                    PendingQueueNotice(uid!!, queueId, candidateNumber)
+
+                    PendingQueueNotice(
+                        uid = uid!!,
+                        queueId = queueId,
+                        tokenId = candidate.id,
+                        tokenNumber = candidateNumber
+                    )
                 } else {
                     null
                 }
@@ -188,14 +228,42 @@ class FirestoreQueueRepository(
 
         // Send only after Firestore has successfully committed the transaction.
         result.second.forEach { notice ->
+            var sent = false
+
             try {
-                notificationSender?.sendThreeTurnsRemaining(
+                sent = notificationSender?.sendThreeTurnsRemaining(
                     notice.uid,
                     notice.queueId,
                     notice.tokenNumber
-                )
+                ) ?: false
             } catch (e: Exception) {
                 println("Queue notification failed: ${e.message}")
+            }
+
+            try {
+                val tokenRef = tokens(notice.queueId).document(notice.tokenId)
+
+                if (sent) {
+                    tokenRef.update(
+                        mapOf(
+                            "threeTurnNoticeStatus" to "SENT",
+                            "threeTurnNoticeSent" to true,
+                            "threeTurnNoticeClaimedAt" to null
+                        )
+                    ).get()
+                } else {
+                    tokenRef.update(
+                        mapOf(
+                            "threeTurnNoticeStatus" to "PENDING",
+                            "threeTurnNoticeClaimedAt" to null
+                        )
+                    ).get()
+                    println(
+                        "Queue notification remains PENDING for token ${notice.tokenNumber}."
+                    )
+                }
+            } catch (e: Exception) {
+                println("Could not update notification state: ${e.message}")
             }
         }
 

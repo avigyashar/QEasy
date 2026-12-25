@@ -74,4 +74,74 @@ class QueueNotificationTest {
             )
         )
     }
+
+    @Test
+    fun retriesPendingNotificationEvenWhenUserHasFewerThanThreePeopleAhead() {
+        assertTrue(
+            shouldAttemptThreeTurnNotice(
+                peopleAhead = 2,
+                status = "PENDING",
+                alreadySent = false,
+                claimedAt = 0L,
+                now = 120_000L,
+                uid = "user123"
+            )
+        )
+    }
+
+    @Test
+    fun doesNotRetryNotificationAlreadySent() {
+        assertFalse(
+            shouldAttemptThreeTurnNotice(
+                peopleAhead = 2,
+                status = "SENT",
+                alreadySent = true,
+                claimedAt = 0L,
+                now = 120_000L,
+                uid = "user123"
+            )
+        )
+    }
+
+    @Test
+    fun retriesExpiredSendingClaim() {
+        assertTrue(
+            shouldAttemptThreeTurnNotice(
+                peopleAhead = 1,
+                status = "SENDING",
+                alreadySent = false,
+                claimedAt = 10_000L,
+                now = 70_000L,
+                uid = "user123"
+            )
+        )
+    }
+
+    @Test
+    fun doesNotRetryFreshSendingClaim() {
+        assertFalse(
+            shouldAttemptThreeTurnNotice(
+                peopleAhead = 1,
+                status = "SENDING",
+                alreadySent = false,
+                claimedAt = 50_000L,
+                now = 70_000L,
+                uid = "user123"
+            )
+        )
+    }
+
+    @Test
+    fun doesNotRetryWithoutUserId() {
+        assertFalse(
+            shouldAttemptThreeTurnNotice(
+                peopleAhead = 2,
+                status = "PENDING",
+                alreadySent = false,
+                claimedAt = 0L,
+                now = 120_000L,
+                uid = null
+            )
+        )
+    }
 }
