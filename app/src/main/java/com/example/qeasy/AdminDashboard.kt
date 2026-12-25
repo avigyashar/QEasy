@@ -1,4 +1,5 @@
 
+
 package com.example.qeasy
 
 import androidx.compose.foundation.background
@@ -40,7 +41,7 @@ data class AdminToken(
 )
 
 @Composable
-fun AdminDashboard() {
+fun AdminDashboard(onSignOut: () -> Unit = {}) {
 
     val db = remember {
         FirebaseFirestore.getInstance()
@@ -416,22 +417,39 @@ fun AdminDashboard() {
             modifier = Modifier.fillMaxSize()
         ) {
 
-            // Header
+            // Header with Admin Sign Out
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .background(navy)
                     .padding(20.dp)
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "QEasy",
+                        color = Color.White,
+                        fontSize = 25.sp,
+                        fontWeight = FontWeight.Bold
+                    )
 
-                Text(
-                    text = "QEasy",
-                    color = Color.White,
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                    TextButton(
+                        onClick = onSignOut,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text(
+                            text = "Sign Out",
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 Text(
                     text = "Admin Dashboard",
@@ -1379,3 +1397,4 @@ fun AdminDashboard() {
         }
     }
 }
+

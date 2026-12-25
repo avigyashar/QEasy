@@ -2,6 +2,9 @@
 package com.example.qeasy
 
 import android.os.Bundle
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -20,13 +23,19 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.google.firebase.FirebaseException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.PhoneAuthCredential
+import com.google.firebase.auth.PhoneAuthOptions
+import com.google.firebase.auth.PhoneAuthProvider
 import com.google.firebase.firestore.FirebaseFirestore
+import java.util.concurrent.TimeUnit
 private val Navy = Color(0xFF19365F)
 private val Blue = Color(0xFF3478D4)
 private val Background = Color(0xFFF3F6FB)
@@ -44,7 +53,13 @@ class MainActivity : ComponentActivity() {
 
             MaterialTheme {
                 if (showAdminDashboard) {
-                    AdminDashboard()
+                    AdminDashboard(
+                        onSignOut = {
+                            // End the Firebase session before returning to Admin Login.
+                            FirebaseAuth.getInstance().signOut()
+                            showAdminDashboard = false
+                        }
+                    )
                 } else {
                     AdminLoginScreen(
                         onAdminLogin = {
@@ -1006,27 +1021,314 @@ fun BottomProfileItem(
     }
 }
 
+private enum class AdminAuthStage {
+    LOGIN,
+    PHONE_NUMBER,
+    OTP
+}
+
+private fun Context.findActivity(): Activity? {
+    var currentContext: Context = this
+    while (currentContext is ContextWrapper) {
+        if (currentContext is Activity) return currentContext
+        currentContext = currentContext.baseContext
+    }
+    return currentContext as? Activity
+}
+
+private fun maskPhoneNumber(phoneNumber: String): String {
+    if (phoneNumber.length <= 6) return phoneNumber
+    return "${phoneNumber.take(3)}••••${phoneNumber.takeLast(3)}"
+}
+
 @Composable
 fun AdminLoginScreen(
     onAdminLogin: () -> Unit
 ) {
-    var email by remember { mutableStateOf("") }
-    var password by remember { mutableStateOf("") }
-    var isLoading by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-
     val auth = remember { FirebaseAuth.getInstance() }
     val db = remember { FirebaseFirestore.getInstance() }
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+
+    var email by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var phoneNumber by remember { mutableStateOf("") }
+    var smsCode by remember { mutableStateOf("") }
+    var verificationId by remember { mutableStateOf<String?>(null) }
+    var verifiedAdminUid by remember { mutableStateOf<String?>(null) }
+    var adminAuthStage by remember { mutableStateOf(AdminAuthStage.LOGIN) }
+    var isFirstPhoneEnrollment by remember { mutableStateOf(false) }
+    var isLoading by remember { mutableStateOf(false) }
+    var isCompletingPhoneVerification by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf("") }
+
+    fun returnToLogin() {
+        auth.signOut()
+        email = ""
+        password = ""
+        phoneNumber = ""
+        smsCode = ""
+        verificationId = null
+        verifiedAdminUid = null
+        isFirstPhoneEnrollment = false
+        isLoading = false
+        isCompletingPhoneVerification = false
+        adminAuthStage = AdminAuthStage.LOGIN
+        message = ""
+    }
+
+    fun finishAfterPhoneVerification(user: com.google.firebase.auth.FirebaseUser) {
+        user.reload().addOnCompleteListener { reloadTask ->
+            if (!reloadTask.isSuccessful) {
+                isLoading = false
+                isCompletingPhoneVerification = false
+                message = reloadTask.exception?.localizedMessage
+                    ?: "Phone verification succeeded, but account refresh failed."
+                return@addOnCompleteListener
+            }
+
+            val signedInUser = auth.currentUser
+            val expectedUid = verifiedAdminUid
+
+            if (signedInUser == null || expectedUid == null || signedInUser.uid != expectedUid) {
+                auth.signOut()
+                isLoading = false
+                isCompletingPhoneVerification = false
+                adminAuthStage = AdminAuthStage.LOGIN
+                message = "Your account session changed. Please sign in again."
+                return@addOnCompleteListener
+            }
+
+            db.collection("users")
+                .document(expectedUid)
+                .get()
+                .addOnSuccessListener { document ->
+                    isLoading = false
+                    isCompletingPhoneVerification = false
+
+                    if (document.getString("role") == "admin") {
+                        onAdminLogin()
+                    } else {
+                        auth.signOut()
+                        adminAuthStage = AdminAuthStage.LOGIN
+                        verifiedAdminUid = null
+                        message = "Admin access could not be confirmed. Please sign in again."
+                    }
+                }
+                .addOnFailureListener { error ->
+                    isLoading = false
+                    isCompletingPhoneVerification = false
+                    message = error.localizedMessage
+                        ?: "Unable to re-check admin permissions."
+                }
+        }
+    }
+
+    fun completePhoneVerification(credential: PhoneAuthCredential) {
+        if (isCompletingPhoneVerification) return
+
+        val user = auth.currentUser
+        val expectedUid = verifiedAdminUid
+
+        if (user == null || expectedUid == null || user.uid != expectedUid) {
+            auth.signOut()
+            isLoading = false
+            isCompletingPhoneVerification = false
+            adminAuthStage = AdminAuthStage.LOGIN
+            message = "Your admin session has expired. Please sign in again."
+            return
+        }
+
+        isCompletingPhoneVerification = true
+        isLoading = true
+        message = "Verifying your phone number..."
+
+        if (isFirstPhoneEnrollment) {
+            // First successful admin login: link the verified phone to the EXISTING
+            // email/password account. This preserves the Firebase UID and Firestore role.
+            user.linkWithCredential(credential)
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        finishAfterPhoneVerification(user)
+                    } else {
+                        isLoading = false
+                        isCompletingPhoneVerification = false
+                        message = task.exception?.localizedMessage
+                            ?: "Unable to link this phone number to your admin account."
+                    }
+                }
+        } else {
+            // Later logins: verify control of the phone already linked to this account.
+            user.reauthenticate(credential)
+                .addOnCompleteListener { task ->
+                    if (task.isSuccessful) {
+                        finishAfterPhoneVerification(user)
+                    } else {
+                        isLoading = false
+                        isCompletingPhoneVerification = false
+                        message = task.exception?.localizedMessage
+                            ?: "Incorrect or expired OTP. Please try again."
+                    }
+                }
+        }
+    }
+
+    fun requestPhoneOtp() {
+        val enteredNumber = phoneNumber.trim().replace(" ", "")
+        val e164Pattern = Regex("^\\+[1-9]\\d{7,14}$")
+
+        if (!e164Pattern.matches(enteredNumber)) {
+            message = "Enter a valid phone number with country code, for example +12025550147."
+            return
+        }
+
+        val user = auth.currentUser
+        val expectedUid = verifiedAdminUid
+        if (user == null || expectedUid == null || user.uid != expectedUid) {
+            auth.signOut()
+            adminAuthStage = AdminAuthStage.LOGIN
+            message = "Your admin session has expired. Please sign in again."
+            return
+        }
+
+        if (!isFirstPhoneEnrollment && user.phoneNumber != enteredNumber) {
+            message = "Use the phone number already linked to this admin account."
+            return
+        }
+
+        val currentActivity = activity
+        if (currentActivity == null) {
+            message = "Unable to start phone verification from this screen. Reopen the app and try again."
+            return
+        }
+
+        phoneNumber = enteredNumber
+        isLoading = true
+        message = "Requesting verification code..."
+
+        val callbacks = object : PhoneAuthProvider.OnVerificationStateChangedCallbacks() {
+            override fun onVerificationCompleted(credential: PhoneAuthCredential) {
+                verificationId = null
+                smsCode = ""
+                completePhoneVerification(credential)
+            }
+
+            override fun onVerificationFailed(error: FirebaseException) {
+                isLoading = false
+                verificationId = null
+                adminAuthStage = AdminAuthStage.PHONE_NUMBER
+                message = error.localizedMessage
+                    ?: "Phone verification could not start. Check the phone number and Firebase settings."
+            }
+
+            override fun onCodeSent(
+                newVerificationId: String,
+                token: PhoneAuthProvider.ForceResendingToken
+            ) {
+                verificationId = newVerificationId
+                smsCode = ""
+                isLoading = false
+                adminAuthStage = AdminAuthStage.OTP
+                message = "Verification code sent to ${maskPhoneNumber(enteredNumber)}."
+            }
+
+            override fun onCodeAutoRetrievalTimeOut(newVerificationId: String) {
+                verificationId = newVerificationId
+                isLoading = false
+                adminAuthStage = AdminAuthStage.OTP
+                message = "Enter the six-digit verification code."
+            }
+        }
+
+        val options = PhoneAuthOptions.newBuilder(auth)
+            .setPhoneNumber(enteredNumber)
+            .setTimeout(60L, TimeUnit.SECONDS)
+            .setActivity(currentActivity)
+            .setCallbacks(callbacks)
+            .build()
+
+        PhoneAuthProvider.verifyPhoneNumber(options)
+    }
+
+    fun signInAndCheckAdmin() {
+        if (email.isBlank() || password.isBlank()) {
+            message = "Please enter your email and password."
+            return
+        }
+
+        isLoading = true
+        message = "Signing in..."
+        auth.signOut()
+
+        auth.signInWithEmailAndPassword(email.trim(), password)
+            .addOnCompleteListener { task ->
+                if (!task.isSuccessful) {
+                    isLoading = false
+                    message = task.exception?.localizedMessage ?: "Login failed."
+                    return@addOnCompleteListener
+                }
+
+                val user = auth.currentUser
+                if (user == null) {
+                    auth.signOut()
+                    isLoading = false
+                    message = "User account was not found."
+                    return@addOnCompleteListener
+                }
+
+                db.collection("users")
+                    .document(user.uid)
+                    .get()
+                    .addOnSuccessListener { document ->
+                        if (document.getString("role") != "admin") {
+                            auth.signOut()
+                            isLoading = false
+                            verifiedAdminUid = null
+                            adminAuthStage = AdminAuthStage.LOGIN
+                            message = "This account is not an admin."
+                            return@addOnSuccessListener
+                        }
+
+                        verifiedAdminUid = user.uid
+                        password = ""
+                        val linkedPhone = user.phoneNumber
+
+                        if (linkedPhone.isNullOrBlank()) {
+                            // First login after this feature is added: verify and link
+                            // the admin's own phone number once.
+                            isFirstPhoneEnrollment = true
+                            phoneNumber = ""
+                            adminAuthStage = AdminAuthStage.PHONE_NUMBER
+                            isLoading = false
+                            message = "Admin account confirmed. Enter your phone number to set up OTP verification."
+                        } else {
+                            // Subsequent login: request OTP for the phone already linked.
+                            isFirstPhoneEnrollment = false
+                            phoneNumber = linkedPhone
+                            adminAuthStage = AdminAuthStage.PHONE_NUMBER
+                            isLoading = false
+                            message = "Admin account confirmed. Verify the phone linked to this account."
+                        }
+                    }
+                    .addOnFailureListener { error ->
+                        auth.signOut()
+                        isLoading = false
+                        verifiedAdminUid = null
+                        message = error.localizedMessage
+                            ?: "Unable to verify the admin role in Firestore."
+                    }
+            }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color(0xFFF3F6FB))
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-
         Text(
             text = "QEasy",
             color = Navy,
@@ -1037,7 +1339,11 @@ fun AdminLoginScreen(
         Spacer(modifier = Modifier.height(10.dp))
 
         Text(
-            text = "Admin Login",
+            text = when (adminAuthStage) {
+                AdminAuthStage.LOGIN -> "Admin Login"
+                AdminAuthStage.PHONE_NUMBER -> "Admin Phone Verification"
+                AdminAuthStage.OTP -> "Verify OTP"
+            },
             color = Navy,
             fontSize = 23.sp,
             fontWeight = FontWeight.Bold
@@ -1045,88 +1351,150 @@ fun AdminLoginScreen(
 
         Spacer(modifier = Modifier.height(25.dp))
 
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it },
-            label = { Text("Email Address") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true
-        )
+        when (adminAuthStage) {
+            AdminAuthStage.LOGIN -> {
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = { email = it },
+                    label = { Text("Email Address") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isLoading,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+                )
 
-        Spacer(modifier = Modifier.height(15.dp))
+                Spacer(modifier = Modifier.height(15.dp))
 
-        OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            label = { Text("Password") },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation()
-        )
+                OutlinedTextField(
+                    value = password,
+                    onValueChange = { password = it },
+                    label = { Text("Password") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isLoading,
+                    visualTransformation = PasswordVisualTransformation()
+                )
 
-        Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(20.dp))
 
-        Button(
-            onClick = {
-                if (email.isBlank() || password.isBlank()) {
-                    message = "Please enter email and password."
-                } else {
-                    isLoading = true
-                    message = ""
-
-                    auth.signInWithEmailAndPassword(
-                        email.trim(),
-                        password
-                    ).addOnCompleteListener { task ->
-
-                        if (task.isSuccessful) {
-
-                            val uid = auth.currentUser?.uid
-
-                            if (uid != null) {
-                                db.collection("users")
-                                    .document(uid)
-                                    .get()
-                                    .addOnSuccessListener { document ->
-
-                                        isLoading = false
-
-                                        if (document.getString("role") == "admin") {
-                                            onAdminLogin()
-                                        } else {
-                                            auth.signOut()
-                                            message = "This account is not an admin."
-                                        }
-                                    }
-                                    .addOnFailureListener { error ->
-                                        auth.signOut()
-                                        isLoading = false
-                                        message = error.localizedMessage
-                                            ?: "Unable to verify admin account."
-                                    }
-                            } else {
-                                auth.signOut()
-                                isLoading = false
-                                message = "User account not found."
-                            }
-
-                        } else {
-                            isLoading = false
-                            message = task.exception?.localizedMessage
-                                ?: "Login failed."
-                        }
-                    }
+                Button(
+                    onClick = { signInAndCheckAdmin() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(55.dp),
+                    enabled = !isLoading,
+                    colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                ) {
+                    Text("Sign In")
                 }
-            },
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(55.dp),
-            enabled = !isLoading,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = Blue
-            )
-        ) {
-            Text("Sign In")
+            }
+
+            AdminAuthStage.PHONE_NUMBER -> {
+                if (isFirstPhoneEnrollment) {
+                    Text(
+                        text = "Your admin account is verified. Add a phone number for OTP verification.",
+                        color = Muted,
+                        fontSize = 14.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(15.dp))
+
+                    OutlinedTextField(
+                        value = phoneNumber,
+                        onValueChange = { phoneNumber = it },
+                        label = { Text("Phone number with country code") },
+                        placeholder = { Text("+12025550147") },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        enabled = !isLoading,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                    )
+                } else {
+                    Text(
+                        text = "A verification code will be sent to ${maskPhoneNumber(phoneNumber)}.",
+                        color = Muted,
+                        fontSize = 14.sp
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Button(
+                    onClick = { requestPhoneOtp() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(55.dp),
+                    enabled = !isLoading,
+                    colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                ) {
+                    Text(if (isLoading) "Sending..." else "Send OTP")
+                }
+
+                TextButton(
+                    onClick = { returnToLogin() },
+                    enabled = !isLoading
+                ) {
+                    Text("Back to Login", color = Navy)
+                }
+            }
+
+            AdminAuthStage.OTP -> {
+                Text(
+                    text = "Enter the six-digit code for ${maskPhoneNumber(phoneNumber)}.",
+                    color = Muted,
+                    fontSize = 14.sp
+                )
+
+                Spacer(modifier = Modifier.height(15.dp))
+
+                OutlinedTextField(
+                    value = smsCode,
+                    onValueChange = { value ->
+                        smsCode = value.filter { it.isDigit() }.take(6)
+                        message = ""
+                    },
+                    label = { Text("Six-digit OTP") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    enabled = !isLoading,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
+                )
+
+                Spacer(modifier = Modifier.height(20.dp))
+
+                Button(
+                    onClick = {
+                        val id = verificationId
+                        if (id.isNullOrBlank()) {
+                            message = "The verification session expired. Please request a new OTP."
+                            adminAuthStage = AdminAuthStage.PHONE_NUMBER
+                        } else if (smsCode.length != 6) {
+                            message = "Enter the complete six-digit OTP."
+                        } else {
+                            try {
+                                val credential = PhoneAuthProvider.getCredential(id, smsCode)
+                                completePhoneVerification(credential)
+                            } catch (error: Exception) {
+                                message = error.localizedMessage ?: "Unable to verify this code."
+                            }
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(55.dp),
+                    enabled = !isLoading && smsCode.length == 6,
+                    colors = ButtonDefaults.buttonColors(containerColor = Blue)
+                ) {
+                    Text(if (isLoading) "Verifying..." else "Verify OTP")
+                }
+
+                TextButton(
+                    onClick = { returnToLogin() },
+                    enabled = !isLoading
+                ) {
+                    Text("Cancel and return to Login", color = Navy)
+                }
+            }
         }
 
         if (isLoading) {
@@ -1138,8 +1506,18 @@ fun AdminLoginScreen(
             Spacer(modifier = Modifier.height(15.dp))
             Text(
                 text = message,
-                color = Color.Red,
+                color = if (message.contains("confirmed", ignoreCase = true) ||
+                    message.contains("sent", ignoreCase = true)) Blue else Color.Red,
                 fontSize = 13.sp
+            )
+        }
+
+        if (adminAuthStage != AdminAuthStage.LOGIN) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "For Firebase test numbers, enter the verification code configured in Firebase Console. No real SMS is sent to fictional test numbers.",
+                color = Muted,
+                fontSize = 11.sp
             )
         }
     }
