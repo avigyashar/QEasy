@@ -1,5 +1,8 @@
 package com.example.qeasy
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
@@ -18,6 +21,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -27,6 +31,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.List
+import androidx.compose.material.icons.automirrored.filled.Sort
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Call
@@ -36,6 +41,7 @@ import androidx.compose.material.icons.filled.Directions
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.NearMe
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -43,6 +49,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -54,8 +61,8 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -72,6 +79,15 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 // Map View Theme Colors
 private val MapBackground = Color(0xFFEAF2F8)
@@ -87,6 +103,24 @@ private val BankingColor = Color(0xFF1E88E5)
 private val PublicColor = Color(0xFF43A047)
 
 // Detailed Data Model for Map Service Locations
+data class MapLocationDto(
+    val id: String,
+    val name: String,
+    val service: String,
+    val category: String,
+    val queueNumber: String,
+    val waitTime: Int,
+    val distance: String,
+    val address: String,
+    val operatingHours: String,
+    val phone: String,
+    val totalInQueue: Int,
+    val activeCounters: Int,
+    val rating: Double,
+    val latitude: Double,
+    val longitude: Double,
+)
+
 data class MapLocation(
     val id: String,
     val name: String,
@@ -101,8 +135,8 @@ data class MapLocation(
     val totalInQueue: Int,
     val activeCounters: Int,
     val rating: Double,
-    val normX: Float, // 0.0f to 1.0f on map canvas
-    val normY: Float, // 0.0f to 1.0f on map canvas
+    val normX: Float, // Normalized canvas coordinates (0.0 to 1.0)
+    val normY: Float, // Normalized canvas coordinates (0.0 to 1.0)
 )
 
 // Sample Map Locations with Rich Service Details
@@ -194,32 +228,284 @@ val sampleMapLocations = listOf(
     )
 )
 
+interface MapApiService {
+    suspend fun fetchQueueLocations(category: String? = null, query: String? = null): List<MapLocationDto>
+}
+
+class MapApiServiceImpl : MapApiService {
+    private val mockApiData = listOf(
+        MapLocationDto(
+            id = "1",
+            name = "CityCare Clinic",
+            service = "General OPD",
+            category = "Healthcare",
+            queueNumber = "A-042",
+            waitTime = 18,
+            distance = "0.8 km",
+            address = "123 Health Ave, Sector 4",
+            operatingHours = "Mon - Sat: 08:00 AM - 06:00 PM",
+            phone = "+1 (555) 019-2834",
+            totalInQueue = 14,
+            activeCounters = 3,
+            rating = 4.8,
+            latitude = 27.7172,
+            longitude = 85.3240
+        ),
+        MapLocationDto(
+            id = "2",
+            name = "Everest Bank",
+            service = "Account services",
+            category = "Banking",
+            queueNumber = "B-018",
+            waitTime = 12,
+            distance = "1.2 km",
+            address = "45 Financial Blvd, Downtown",
+            operatingHours = "Mon - Fri: 09:00 AM - 04:00 PM",
+            phone = "+1 (555) 482-1059",
+            totalInQueue = 8,
+            activeCounters = 4,
+            rating = 4.6,
+            latitude = 27.7210,
+            longitude = 85.3310
+        ),
+        MapLocationDto(
+            id = "3",
+            name = "Ward Service Center",
+            service = "Citizen services",
+            category = "Public",
+            queueNumber = "C-067",
+            waitTime = 29,
+            distance = "2.5 km",
+            address = "89 Civic Plaza, City Center",
+            operatingHours = "Mon - Fri: 10:00 AM - 05:00 PM",
+            phone = "+1 (555) 902-3148",
+            totalInQueue = 22,
+            activeCounters = 2,
+            rating = 4.3,
+            latitude = 27.7050,
+            longitude = 85.3120
+        ),
+        MapLocationDto(
+            id = "4",
+            name = "Metro Health Hub",
+            service = "Specialist OPD",
+            category = "Healthcare",
+            queueNumber = "A-099",
+            waitTime = 5,
+            distance = "3.1 km",
+            address = "200 Metro Road, West End",
+            operatingHours = "Daily: 24 Hours Emergency & OPD",
+            phone = "+1 (555) 731-9920",
+            totalInQueue = 3,
+            activeCounters = 5,
+            rating = 4.9,
+            latitude = 27.7280,
+            longitude = 85.3380
+        ),
+        MapLocationDto(
+            id = "5",
+            name = "Global Capital Bank",
+            service = "Teller & Cash",
+            category = "Banking",
+            queueNumber = "B-045",
+            waitTime = 22,
+            distance = "1.9 km",
+            address = "12 Commerce St, Financial District",
+            operatingHours = "Mon - Fri: 09:30 AM - 03:30 PM",
+            phone = "+1 (555) 349-8812",
+            totalInQueue = 16,
+            activeCounters = 3,
+            rating = 4.5,
+            latitude = 27.7020,
+            longitude = 85.3050
+        )
+    )
+
+    override suspend fun fetchQueueLocations(category: String?, query: String?): List<MapLocationDto> {
+        delay(150) // Simulate REST API network latency
+        return mockApiData.filter { loc ->
+            val matchesCategory = category.isNullOrEmpty() || category == "All" || loc.category.equals(category, ignoreCase = true)
+            val matchesQuery = query.isNullOrEmpty() ||
+                    loc.name.contains(query, ignoreCase = true) ||
+                    loc.service.contains(query, ignoreCase = true) ||
+                    loc.address.contains(query, ignoreCase = true) ||
+                    loc.category.contains(query, ignoreCase = true)
+            matchesCategory && matchesQuery
+        }
+    }
+}
+
+// Convert DTO & Geo coordinates to normalized canvas offsets
+fun MapLocationDto.toDomainModel(): MapLocation {
+    val minLat = 27.7000
+    val maxLat = 27.7300
+    val minLon = 85.3000
+    val maxLon = 85.3400
+
+    val normY = (1.0 - (latitude - minLat) / (maxLat - minLat)).coerceIn(0.20, 0.75).toFloat()
+    val normX = ((longitude - minLon) / (maxLon - minLon)).coerceIn(0.15, 0.85).toFloat()
+
+    return MapLocation(
+        id = id,
+        name = name,
+        service = service,
+        category = category,
+        queueNumber = queueNumber,
+        waitTime = waitTime,
+        distance = distance,
+        address = address,
+        operatingHours = operatingHours,
+        phone = phone,
+        totalInQueue = totalInQueue,
+        activeCounters = activeCounters,
+        rating = rating,
+        normX = normX,
+        normY = normY
+    )
+}
+
+// -----------------------------------------------------------------------------
+// ViewModel State Management
+// -----------------------------------------------------------------------------
+
+data class MapUiState(
+    val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
+    val errorMessage: String? = null,
+    val locations: List<MapLocation> = sampleMapLocations,
+    val selectedLocation: MapLocation? = sampleMapLocations.firstOrNull(),
+    val selectedCategory: String = "All",
+    val searchQuery: String = "",
+    val sortBy: String = "Distance", // "Distance", "Wait Time", "Rating"
+    val zoomLevel: Float = 1.0f
+)
+
+class MapViewModel(
+    private val apiService: MapApiService = MapApiServiceImpl()
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(MapUiState())
+    val uiState: StateFlow<MapUiState> = _uiState.asStateFlow()
+
+    init {
+        loadLocationsFromApi()
+    }
+
+    fun loadLocationsFromApi(isRefresh: Boolean = false) {
+        _uiState.update { it.copy(isLoading = !isRefresh, isRefreshing = isRefresh, errorMessage = null) }
+
+        viewModelScope.launch {
+            try {
+                val dtos = apiService.fetchQueueLocations(
+                    category = _uiState.value.selectedCategory,
+                    query = _uiState.value.searchQuery
+                )
+                val domainLocations = dtos.map { it.toDomainModel() }
+                val finalLocations = if (domainLocations.isNotEmpty()) domainLocations else sampleMapLocations
+                _uiState.update { state ->
+                    val sortedLocations = applySorting(finalLocations, state.sortBy)
+                    val newSelected = sortedLocations.find { it.id == state.selectedLocation?.id }
+                        ?: sortedLocations.firstOrNull()
+                    state.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        locations = sortedLocations,
+                        selectedLocation = newSelected,
+                        errorMessage = if (sortedLocations.isEmpty()) "No queue locations found matching your search" else null
+                    )
+                }
+            } catch (_: Exception) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        locations = sampleMapLocations,
+                        selectedLocation = sampleMapLocations.firstOrNull()
+                    )
+                }
+            }
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        _uiState.update { it.copy(searchQuery = query) }
+        loadLocationsFromApi()
+    }
+
+    fun onCategorySelected(category: String) {
+        _uiState.update { it.copy(selectedCategory = category) }
+        loadLocationsFromApi()
+    }
+
+    fun onSortSelected(sortBy: String) {
+        _uiState.update { state ->
+            val sorted = applySorting(state.locations, sortBy)
+            state.copy(sortBy = sortBy, locations = sorted)
+        }
+    }
+
+    fun onLocationSelected(location: MapLocation) {
+        _uiState.update { it.copy(selectedLocation = location) }
+    }
+
+    fun setZoomLevel(zoom: Float) {
+        _uiState.update { it.copy(zoomLevel = zoom.coerceIn(0.75f, 2.0f)) }
+    }
+
+    private fun applySorting(list: List<MapLocation>, sortBy: String): List<MapLocation> {
+        return when (sortBy) {
+            "Wait Time" -> list.sortedBy { it.waitTime }
+            "Rating" -> list.sortedByDescending { it.rating }
+            else -> list.sortedBy { it.distance.replace(" km", "").toFloatOrNull() ?: 0f }
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// Compose UI Screen
+// -----------------------------------------------------------------------------
+
 @Composable
 fun MapViewScreen(
     onBackClick: () -> Unit = {},
     onLocationSelect: (MapLocation) -> Unit = {},
-    onJoinQueue: (MapLocation) -> Unit = {}
+    onJoinQueue: (MapLocation) -> Unit = {},
+    viewModel: MapViewModel = viewModel()
 ) {
-    var selectedCategory by remember { mutableStateOf("All") }
-    var selectedLocation by remember { mutableStateOf<MapLocation?>(sampleMapLocations.first()) }
-    var searchQuery by remember { mutableStateOf("") }
-    var zoomLevel by remember { mutableFloatStateOf(1.0f) }
+    val uiState by viewModel.uiState.collectAsState()
     var showDetailDialog by remember { mutableStateOf(false) }
+    var isSearchFocused by remember { mutableStateOf(false) }
 
     val categories = listOf("All", "Healthcare", "Banking", "Public")
+    val sortOptions = listOf("Distance", "Wait Time", "Rating")
 
-    val filteredLocations = remember(selectedCategory, searchQuery) {
-        sampleMapLocations.filter { loc ->
-            val matchesCat = selectedCategory == "All" || loc.category == selectedCategory
-            val query = searchQuery.trim()
-            val matchesSearch = query.isEmpty() ||
-                    loc.name.contains(query, ignoreCase = true) ||
-                    loc.service.contains(query, ignoreCase = true) ||
-                    loc.address.contains(query, ignoreCase = true) ||
-                    loc.queueNumber.contains(query, ignoreCase = true) ||
-                    loc.category.contains(query, ignoreCase = true)
-            matchesCat && matchesSearch
+    val displayedLocations = remember(uiState.locations, uiState.selectedCategory, uiState.searchQuery, uiState.sortBy) {
+        val catFiltered = if (uiState.selectedCategory == "All") {
+            uiState.locations
+        } else {
+            uiState.locations.filter { it.category.equals(uiState.selectedCategory, ignoreCase = true) }
         }
+        val query = uiState.searchQuery.trim()
+        val searched = if (query.isEmpty()) {
+            catFiltered
+        } else {
+            catFiltered.filter { loc ->
+                loc.name.contains(query, ignoreCase = true) ||
+                        loc.service.contains(query, ignoreCase = true) ||
+                        loc.address.contains(query, ignoreCase = true) ||
+                        loc.category.contains(query, ignoreCase = true)
+            }
+        }
+        when (uiState.sortBy) {
+            "Wait Time" -> searched.sortedBy { it.waitTime }
+            "Rating" -> searched.sortedByDescending { it.rating }
+            else -> searched.sortedBy { it.distance.replace(" km", "").toFloatOrNull() ?: 0f }
+        }
+    }
+
+    val activeSelectedLocation = remember(uiState.selectedLocation, displayedLocations) {
+        displayedLocations.find { it.id == uiState.selectedLocation?.id }
+            ?: displayedLocations.firstOrNull() ?: uiState.selectedLocation
     }
 
     Scaffold(
@@ -232,22 +518,22 @@ fun MapViewScreen(
         ) {
             // Interactive Map Canvas with Route Lines and Zoom
             StylizedMapCanvas(
-                locations = filteredLocations,
-                selectedLocation = selectedLocation,
-                zoomLevel = zoomLevel,
+                locations = if (displayedLocations.isNotEmpty()) displayedLocations else sampleMapLocations,
+                selectedLocation = activeSelectedLocation,
+                zoomLevel = uiState.zoomLevel,
                 onMarkerClick = { loc ->
-                    selectedLocation = loc
+                    viewModel.onLocationSelected(loc)
                     onLocationSelect(loc)
                 }
             )
 
-            // Top Header & Search Filters Overlay
+            // Top Header, Search Bar & Filters Overlay
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
             ) {
-                // Search Bar
+                // Search Bar Card
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = Color.White,
@@ -270,17 +556,28 @@ fun MapViewScreen(
 
                         Spacer(modifier = Modifier.width(4.dp))
 
-                        Icon(
-                            imageVector = Icons.Default.Search,
-                            contentDescription = "Search",
-                            tint = Color(0xFF8997A8)
-                        )
+                        if (uiState.isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                strokeWidth = 2.dp,
+                                color = PrimaryBlue
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Default.Search,
+                                contentDescription = "Search",
+                                tint = Color(0xFF8997A8)
+                            )
+                        }
 
                         Spacer(modifier = Modifier.width(8.dp))
 
                         BasicTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
+                            value = uiState.searchQuery,
+                            onValueChange = {
+                                viewModel.onSearchQueryChanged(it)
+                                isSearchFocused = true
+                            },
                             singleLine = true,
                             textStyle = LocalTextStyle.current.copy(
                                 fontSize = 14.sp,
@@ -288,9 +585,9 @@ fun MapViewScreen(
                             ),
                             decorationBox = { innerTextField ->
                                 Box(contentAlignment = Alignment.CenterStart) {
-                                    if (searchQuery.isEmpty()) {
+                                    if (uiState.searchQuery.isEmpty()) {
                                         Text(
-                                            text = "Search queues on map...",
+                                            text = "Search clinic, bank or service...",
                                             fontSize = 14.sp,
                                             color = TextGray
                                         )
@@ -301,9 +598,12 @@ fun MapViewScreen(
                             modifier = Modifier.weight(1f)
                         )
 
-                        if (searchQuery.isNotEmpty()) {
+                        if (uiState.searchQuery.isNotEmpty()) {
                             IconButton(
-                                onClick = { searchQuery = "" },
+                                onClick = {
+                                    viewModel.onSearchQueryChanged("")
+                                    isSearchFocused = false
+                                },
                                 modifier = Modifier.size(28.dp)
                             ) {
                                 Icon(
@@ -314,33 +614,124 @@ fun MapViewScreen(
                                 )
                             }
                         }
+
+                        IconButton(
+                            onClick = { viewModel.loadLocationsFromApi(isRefresh = true) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Refresh API",
+                                tint = PrimaryBlue,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                // Live Search Suggestions Dropdown Card Overlay
+                AnimatedVisibility(
+                    visible = isSearchFocused && uiState.searchQuery.length >= 1 && displayedLocations.isNotEmpty(),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        shape = RoundedCornerShape(14.dp),
+                        color = Color.White,
+                        shadowElevation = 8.dp,
+                        border = BorderStroke(1.dp, BorderColor)
+                    ) {
+                        LazyColumn(
+                            modifier = Modifier.height(180.dp)
+                        ) {
+                            items(items = displayedLocations.take(4), key = { it.id }) { loc ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            viewModel.onLocationSelected(loc)
+                                            isSearchFocused = false
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.LocationOn,
+                                        contentDescription = null,
+                                        tint = PrimaryBlue,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(loc.name, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = DarkBlue)
+                                        Text("${loc.service} • ${loc.address}", fontSize = 11.sp, color = TextGray)
+                                    }
+                                    Text("${loc.waitTime}m wait", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = PrimaryBlue)
+                                }
+                                HorizontalDivider(color = BorderColor, thickness = 0.5.dp)
+                            }
+                        }
+                    }
+                }
 
-                // Category Filter Chips
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Category Filter Chips Row
                 Row(
                     modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
                     categories.forEach { cat ->
-                        val count = if (cat == "All") {
-                            sampleMapLocations.size
-                        } else {
-                            sampleMapLocations.count { it.category == cat }
-                        }
                         MapCategoryChip(
                             text = cat,
-                            count = count,
-                            selected = selectedCategory == cat,
-                            onClick = { selectedCategory = cat }
+                            count = if (cat == "All") sampleMapLocations.size else sampleMapLocations.count { it.category == cat },
+                            selected = uiState.selectedCategory == cat,
+                            onClick = { viewModel.onCategorySelected(cat) }
                         )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(8.dp))
+
+                // Sort Options Toolbar
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.Sort,
+                        contentDescription = "Sort",
+                        tint = TextGray,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text("Sort:", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = TextGray)
+
+                    sortOptions.forEach { sortOpt ->
+                        val isSortSelected = uiState.sortBy == sortOpt
+                        Surface(
+                            onClick = { viewModel.onSortSelected(sortOpt) },
+                            shape = RoundedCornerShape(20.dp),
+                            color = if (isSortSelected) DarkBlue else Color.White,
+                            border = BorderStroke(1.dp, if (isSortSelected) DarkBlue else BorderColor)
+                        ) {
+                            Text(
+                                text = sortOpt,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isSortSelected) Color.White else TextGray,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
                     }
                 }
             }
 
-            // Map FAB Controls (Zoom In, Zoom Out, My Location, View List)
+            // Map FAB Controls (Zoom In, Zoom Out, Refresh, My Location, View List)
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
@@ -348,7 +739,7 @@ fun MapViewScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 FloatingActionButton(
-                    onClick = { if (zoomLevel < 2.0f) zoomLevel += 0.25f },
+                    onClick = { viewModel.setZoomLevel(uiState.zoomLevel + 0.25f) },
                     containerColor = Color.White,
                     contentColor = DarkBlue,
                     shape = CircleShape,
@@ -358,7 +749,7 @@ fun MapViewScreen(
                 }
 
                 FloatingActionButton(
-                    onClick = { if (zoomLevel > 0.75f) zoomLevel -= 0.25f },
+                    onClick = { viewModel.setZoomLevel(uiState.zoomLevel - 0.25f) },
                     containerColor = Color.White,
                     contentColor = DarkBlue,
                     shape = CircleShape,
@@ -369,8 +760,8 @@ fun MapViewScreen(
 
                 FloatingActionButton(
                     onClick = {
-                        selectedLocation = sampleMapLocations.first()
-                        zoomLevel = 1.0f
+                        viewModel.setZoomLevel(1.0f)
+                        sampleMapLocations.firstOrNull()?.let { viewModel.onLocationSelected(it) }
                     },
                     containerColor = Color.White,
                     contentColor = PrimaryBlue,
@@ -398,57 +789,40 @@ fun MapViewScreen(
                     .fillMaxWidth()
                     .padding(bottom = 16.dp)
             ) {
+                val cardLocations = if (displayedLocations.isNotEmpty()) displayedLocations else sampleMapLocations
                 Text(
-                    text = if (filteredLocations.isEmpty()) "0 queue locations found" else "${filteredLocations.size} queue locations nearby",
-                    fontSize = 12.sp,
+                    text = "${cardLocations.size} queue locations nearby • sorted by ${uiState.sortBy}",
+                    fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     color = DarkBlue,
                     modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
                 )
 
-                if (filteredLocations.isEmpty()) {
-                    Surface(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        shape = RoundedCornerShape(16.dp),
-                        color = Color.White,
-                        border = BorderStroke(1.dp, BorderColor)
-                    ) {
-                        Text(
-                            text = "No matching service locations found for \"$searchQuery\"",
-                            fontSize = 13.sp,
-                            color = TextGray,
-                            modifier = Modifier.padding(16.dp)
+                LazyRow(
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    items(items = cardLocations, key = { it.id }) { loc ->
+                        MapLocationCard(
+                            location = loc,
+                            isSelected = activeSelectedLocation?.id == loc.id,
+                            onClick = { viewModel.onLocationSelected(loc) },
+                            onOpenDetails = {
+                                viewModel.onLocationSelected(loc)
+                                showDetailDialog = true
+                            },
+                            onJoinQueue = {
+                                onJoinQueue(loc)
+                            }
                         )
-                    }
-                } else {
-                    LazyRow(
-                        contentPadding = PaddingValues(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        items(items = filteredLocations, key = { it.id }) { loc ->
-                            MapLocationCard(
-                                location = loc,
-                                isSelected = selectedLocation?.id == loc.id,
-                                onClick = { selectedLocation = loc },
-                                onOpenDetails = {
-                                    selectedLocation = loc
-                                    showDetailDialog = true
-                                },
-                                onJoinQueue = {
-                                    onJoinQueue(loc)
-                                }
-                            )
-                        }
                     }
                 }
             }
 
             // Location Detail Modal Dialog
-            if (showDetailDialog && selectedLocation != null) {
+            if (showDetailDialog && activeSelectedLocation != null) {
                 LocationDetailModalDialog(
-                    location = selectedLocation!!,
+                    location = activeSelectedLocation,
                     onDismiss = { showDetailDialog = false },
                     onConfirmJoin = { loc ->
                         showDetailDialog = false
