@@ -38,3 +38,4 @@ object QueueStore {
 }
 fun update(name: String, change: (ServiceQueue) -> ServiceQueue) { }
 fun join(item: QueueItem) { }
+fun markAllRead() { }
