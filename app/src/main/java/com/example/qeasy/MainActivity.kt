@@ -616,3 +616,4 @@ fun BottomNavigationBarPreview() {
 // Queue data model added
 // Queue data model added
 data class QueueItem(
+val queueList = listOf(
