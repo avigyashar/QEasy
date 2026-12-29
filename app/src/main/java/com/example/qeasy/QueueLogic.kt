@@ -98,3 +98,4 @@ enum class TokenStatus { WAITING, SERVING, SERVED, SKIPPED, CANCELLED }
 data class ServiceQueue(
 val serving get() = tokens.firstOrNull { it.status == TokenStatus.SERVING }
 val waiting get() = tokens.filter { it.status == TokenStatus.WAITING }
+val skipped get() = tokens.filter { it.status == TokenStatus.SKIPPED }
