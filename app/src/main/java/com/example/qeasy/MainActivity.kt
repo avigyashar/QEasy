@@ -614,3 +614,5 @@ fun BottomNavigationBarPreview() {
 }
 // MainActivity scaffold structure added
 // Queue data model added
+// Queue data model added
+data class QueueItem(
