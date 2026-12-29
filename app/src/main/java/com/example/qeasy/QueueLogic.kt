@@ -101,3 +101,4 @@ val waiting get() = tokens.filter { it.status == TokenStatus.WAITING }
 val skipped get() = tokens.filter { it.status == TokenStatus.SKIPPED }
 val myToken get() = tokens.lastOrNull { it.mine }
 val newWaitMinutes get() = (waiting.size + 1) * minutesPerPerson
+fun label(number: Int) = " -\ + number.toString().padStart(3, \0\)
