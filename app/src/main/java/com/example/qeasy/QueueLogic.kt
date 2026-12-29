@@ -94,3 +94,4 @@ fun seedQueue(name: String, service: String, category: String, nowServing: Strin
     return ServiceQueue(name, service, category, nowServing.substringBefore('-'), maxOf(1, wait / 6), tokens)
 }
 // Queue data model added
+enum class TokenStatus { WAITING, SERVING, SERVED, SKIPPED, CANCELLED }
