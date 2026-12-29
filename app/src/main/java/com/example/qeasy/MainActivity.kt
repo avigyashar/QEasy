@@ -613,3 +613,4 @@ fun BottomNavigationBarPreview() {
     }
 }
 // MainActivity scaffold structure added
+// Queue data model added
