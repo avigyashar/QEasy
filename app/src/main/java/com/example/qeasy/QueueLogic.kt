@@ -104,3 +104,4 @@ val newWaitMinutes get() = (waiting.size + 1) * minutesPerPerson
 fun label(number: Int) = " -\ + number.toString().padStart(3, \0\)
 fun peopleAhead(t: Token): Int = if (t.status != TokenStatus.WAITING) 0 else waiting.indexOfFirst { it.number == t.number } + if (serving != null) 1 else 0
 private fun hasActiveMine() = myToken?.status in listOf(TokenStatus.WAITING, TokenStatus.SERVING, TokenStatus.SKIPPED)
+fun join(mine: Boolean): ServiceQueue { if (!open || (mine && hasActiveMine())) return this; val next = (tokens.maxOfOrNull { it.number } ?: 0) + 1; return copy(tokens = tokens + Token(next, TokenStatus.WAITING, mine)) }
