@@ -612,3 +612,4 @@ fun BottomNavigationBarPreview() {
         BottomNavigationBar()
     }
 }
+// MainActivity scaffold structure added
