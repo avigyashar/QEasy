@@ -108,3 +108,4 @@ fun join(mine: Boolean): ServiceQueue { if (!open || (mine && hasActiveMine())) 
 fun advance(result: TokenStatus): ServiceQueue { val current = serving?.number; val next = waiting.firstOrNull()?.number; return copy(tokens = tokens.map { when (it.number) { current -> it.copy(status = result); next -> it.copy(status = TokenStatus.SERVING); else -> it } } }
 fun serveNext() = advance(TokenStatus.SERVED)
 fun skip() = if (serving == null) this else advance(TokenStatus.SKIPPED)
+fun recall(number: Int): ServiceQueue { val t = skipped.firstOrNull { it.number == number } ?: return this; val rest = tokens - t; val front = rest.indexOfFirst { it.status == TokenStatus.WAITING }.let { if (it < 0) rest.size else it }; return copy(tokens = rest.toMutableList().apply { add(front, t.copy(status = TokenStatus.WAITING)) } }
