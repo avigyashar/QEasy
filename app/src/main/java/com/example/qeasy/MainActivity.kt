@@ -618,3 +618,4 @@ fun BottomNavigationBarPreview() {
 data class QueueItem(
 val queueList = listOf(
 fun join(item: QueueItem) { }
+// Scaffold added
