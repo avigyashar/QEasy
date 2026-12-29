@@ -106,3 +106,4 @@ fun peopleAhead(t: Token): Int = if (t.status != TokenStatus.WAITING) 0 else wai
 private fun hasActiveMine() = myToken?.status in listOf(TokenStatus.WAITING, TokenStatus.SERVING, TokenStatus.SKIPPED)
 fun join(mine: Boolean): ServiceQueue { if (!open || (mine && hasActiveMine())) return this; val next = (tokens.maxOfOrNull { it.number } ?: 0) + 1; return copy(tokens = tokens + Token(next, TokenStatus.WAITING, mine)) }
 fun advance(result: TokenStatus): ServiceQueue { val current = serving?.number; val next = waiting.firstOrNull()?.number; return copy(tokens = tokens.map { when (it.number) { current -> it.copy(status = result); next -> it.copy(status = TokenStatus.SERVING); else -> it } } }
+fun serveNext() = advance(TokenStatus.SERVED)
