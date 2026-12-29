@@ -36,3 +36,4 @@ object QueueStore {
         if (!notifications[it].read) notifications[it] = notifications[it].copy(read = true)
     }
 }
+fun update(name: String, change: (ServiceQueue) -> ServiceQueue) { }
