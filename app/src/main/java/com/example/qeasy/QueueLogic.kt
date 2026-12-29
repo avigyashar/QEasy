@@ -100,3 +100,4 @@ val serving get() = tokens.firstOrNull { it.status == TokenStatus.SERVING }
 val waiting get() = tokens.filter { it.status == TokenStatus.WAITING }
 val skipped get() = tokens.filter { it.status == TokenStatus.SKIPPED }
 val myToken get() = tokens.lastOrNull { it.mine }
+val newWaitMinutes get() = (waiting.size + 1) * minutesPerPerson
