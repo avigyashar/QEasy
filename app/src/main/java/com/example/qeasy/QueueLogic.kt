@@ -96,3 +96,4 @@ fun seedQueue(name: String, service: String, category: String, nowServing: Strin
 // Queue data model added
 enum class TokenStatus { WAITING, SERVING, SERVED, SKIPPED, CANCELLED }
 data class ServiceQueue(
+val serving get() = tokens.firstOrNull { it.status == TokenStatus.SERVING }
