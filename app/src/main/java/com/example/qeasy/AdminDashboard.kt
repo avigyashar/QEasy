@@ -123,6 +123,7 @@ fun AnalyticsStatCard(
 fun AnalyticsScreen(
     tokens: List<AdminToken>,
     totalUsers: Int,
+    pendingReports: Int,
     tokensLoading: Boolean,
     tokensError: String,
     onRefresh: () -> Unit
@@ -311,8 +312,8 @@ fun AnalyticsScreen(
                     Box(modifier = Modifier.weight(1f)) {
                         AnalyticsStatCard(
                             title = "Pending Reports",
-                            value = "N/A",
-                            subtitle = "Report data not connected",
+                            value = pendingReports.toString(),
+                            subtitle = "Reports awaiting resolution",
                             icon = Icons.Default.Business,
                             accent = Orange
                         )
@@ -452,6 +453,37 @@ fun AdminDashboard(onSignOut: () -> Unit = {}) {
 
     var selectedTab by remember {
         mutableIntStateOf(0)
+    }
+
+    var pendingReports by remember {
+        mutableIntStateOf(0)
+    }
+
+    var showReportScreen by remember {
+        mutableStateOf(false)
+    }
+
+    DisposableEffect(Unit) {
+        val listener = db.collection("reports")
+            .whereEqualTo("status", "PENDING")
+            .addSnapshotListener { snapshot, error ->
+                if (error == null) {
+                    pendingReports = snapshot?.size() ?: 0
+                }
+            }
+
+        onDispose {
+            listener.remove()
+        }
+    }
+
+    if (showReportScreen) {
+        AdminReportsScreen(
+            onBack = {
+                showReportScreen = false
+            }
+        )
+        return
     }
 
     var services by remember {
@@ -803,13 +835,26 @@ fun AdminDashboard(onSignOut: () -> Unit = {}) {
                         )
                     }
 
-                    TextButton(
-                        onClick = onSignOut,
-                        colors = ButtonDefaults.textButtonColors(
-                            contentColor = Color.White
-                        )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Sign Out")
+                        TextButton(
+                            onClick = { showReportScreen = true },
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("View Reports")
+                        }
+
+                        TextButton(
+                            onClick = onSignOut,
+                            colors = ButtonDefaults.textButtonColors(
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Sign Out")
+                        }
                     }
                 }
 
@@ -1380,6 +1425,7 @@ fun AdminDashboard(onSignOut: () -> Unit = {}) {
                     AnalyticsScreen(
                         tokens = tokens,
                         totalUsers = users.size,
+                        pendingReports = pendingReports,
                         tokensLoading = tokensLoading,
                         tokensError = tokensError,
                         onRefresh = {
